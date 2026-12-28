@@ -1,0 +1,49 @@
+# evict
+
+A command that keeps developer caches under a size and age limit by deleting their least recently used files. This is a
+fork of [alexrios/evict](https://github.com/alexrios/evict), licensed AGPL-3.0; the [README](README.md) covers its use.
+
+Stack: Go 1.27.5, with `github.com/BurntSushi/toml` for the configuration and `github.com/thebanri/limoni` for the
+`tui` command only.
+
+## Commands
+
+- Build: `mise run build` writes `dist/evict`; `mise run pack` packs the release archives into `dist/`.
+- Test one package: `go test -count=1 ./<package>`.
+- Before each commit: `mise run check`
+<!-- cook:begin io.github.lmarqs.cookbook:git#worktrees/worktrees -->
+<!-- io.github.lmarqs.cookbook:git#worktrees --instructions=AGENTS.md -->
+- Worktrees: branch `<branch>` is checked out at `.worktrees/<branch>`; `.worktrees/README.md` says how to
+  create one ready to run and remove it.
+<!-- cook:end io.github.lmarqs.cookbook:git#worktrees/worktrees -->
+
+Run the tests outside a command sandbox: on Linux, `index` serves a Unix socket, and the `io_uring` tests in `cache` skip
+where a sandbox blocks it.
+
+## Where things go
+
+- Which directories are caches, and their default limits: `paths/`. The TOML that changes them: `config/`.
+- Finding files and deleting them: `cache/`. Only `cache/prune.go` and the native commands `main.go` starts delete.
+- `doctor/` checks retention settings, `index/` holds the size index and its Linux daemon, and `internal/tui/` the
+  interactive screen.
+
+## Boundaries
+
+Always:
+
+- Ship a behavior change with a test, and a bug fix with a test that failed before the fix.
+- Keep a change small and separate from others, so that upstream's changes still merge and ours can be offered to it.
+- Keep the module path `github.com/alexrios/evict`, which upstream's imports use.
+- Start commit messages with `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:` or `chore:`.
+
+Ask first:
+
+- Before merging or pushing to `main`, pushing a `v*` tag, or opening anything on the upstream repository.
+- Before adding a Go dependency.
+
+Never:
+
+- Run `evict run` without `--dry-run`, `evict doctor --fix` or `evict tui` against a real home directory. Set `HOME`,
+  the `XDG_*_HOME` variables, `GOCACHE` and `GOMODCACHE` to a temporary directory, and pass `--config`.
+- Edit `cook.lock`, or the keys and sections it lists, by hand. Cook the recipe again.
+- Commit secrets, or details of a private machine: this repository is public.

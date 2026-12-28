@@ -1,0 +1,7 @@
+[env]
+CGO_ENABLED = "0" # a static binary, whatever C library the machine has
+
+[tools]
+"github:lmarqs/the-cook" = "17.0.0"
+go = "1.27.5"
+goreleaser = "2.20.7"
