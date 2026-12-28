@@ -7,11 +7,6 @@ import (
 	"time"
 )
 
-type fileID struct {
-	dev uint64
-	ino uint64
-}
-
 func lastAccessTime(info fs.FileInfo) time.Time {
 	return info.ModTime()
 }

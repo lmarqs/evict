@@ -24,11 +24,6 @@ const (
 	dtReg            = syscall.DT_REG
 )
 
-type fileID struct {
-	dev uint64
-	ino uint64
-}
-
 func lastAccessTime(info fs.FileInfo) time.Time {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		atime := time.Unix(st.Atim.Sec, st.Atim.Nsec)
@@ -56,7 +51,7 @@ func getHardlinkID(info fs.FileInfo) (fileID, bool, bool) {
 	if st.Nlink <= 1 {
 		return fileID{}, false, true
 	}
-	return fileID{dev: uint64(st.Dev), ino: uint64(st.Ino)}, true, true
+	return fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}, true, true
 }
 
 func fstatatNoFollow(dirfd int, name *byte, st *syscall.Stat_t) syscall.Errno {
@@ -187,7 +182,7 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 				sz := int64(sx.size)
 				hardlinked := sx.nlink > 1
 				if hardlinked {
-					id = fileID{dev: sx.devID(), ino: sx.ino}
+					id = fileID{Dev: sx.devID(), Ino: sx.ino}
 					if _, dup := localSeen[idx][id]; !dup {
 						localSeen[idx][id] = sz
 						localBytes[idx] += sz
@@ -200,8 +195,8 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 						Path:       joinPath(cur, name),
 						Size:       sz,
 						LastAccess: sx.lastAccess(),
-						id:         id,
-						hasID:      hardlinked,
+						ID:         id,
+						HasID:      hardlinked,
 					})
 				}
 			}
@@ -210,7 +205,7 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 				var id fileID
 				hardlinked := st.Nlink > 1
 				if hardlinked {
-					id = fileID{dev: uint64(st.Dev), ino: uint64(st.Ino)}
+					id = fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}
 					if _, dup := localSeen[idx][id]; !dup {
 						localSeen[idx][id] = st.Size
 						localBytes[idx] += st.Size
@@ -223,8 +218,8 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 						Path:       joinPath(cur, name),
 						Size:       st.Size,
 						LastAccess: statLastAccess(st),
-						id:         id,
-						hasID:      hardlinked,
+						ID:         id,
+						HasID:      hardlinked,
 					})
 				}
 			}

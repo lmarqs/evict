@@ -22,8 +22,11 @@ where a sandbox blocks it.
 
 ## Where things go
 
+- What to delete and when: `internal/eviction`, which has no I/O. It declares the interfaces it needs, `wiring.go`
+  connects them, and `main.go` holds the flags and the output. `TestImports` enforces the first part.
+- Finding files and deleting them: `cache/`. Besides it, only the native commands that `wiring.go`, `main.go` (`doctor
+  --fix`) and `internal/tui/` start delete anything.
 - Which directories are caches, and their default limits: `paths/`. The TOML that changes them: `config/`.
-- Finding files and deleting them: `cache/`. Only `cache/prune.go` and the native commands `main.go` starts delete.
 - `doctor/` checks retention settings, `index/` holds the size index and its Linux daemon, and `internal/tui/` the
   interactive screen.
 

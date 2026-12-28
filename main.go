@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"encoding/json/v2"
 	"flag"
@@ -10,7 +9,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +17,7 @@ import (
 	"github.com/alexrios/evict/config"
 	"github.com/alexrios/evict/doctor"
 	"github.com/alexrios/evict/index"
+	"github.com/alexrios/evict/internal/eviction"
 	"github.com/alexrios/evict/internal/tui"
 	"github.com/alexrios/evict/paths"
 )
@@ -247,110 +246,36 @@ func cmdRun(args []string) int {
 		return 1
 	}
 
+	results := eviction.Runner{
+		Caches:   diskCaches{},
+		Commands: processes{stdout: commandOutput(*asJSON)},
+		Index:    sizeIndex{},
+		Started: func(r eviction.Result) {
+			if !*asJSON {
+				printStarted(r, *dryRun)
+			}
+		},
+		Finished: func(r eviction.Result) {
+			if !*asJSON {
+				printFinished(r, *dryRun)
+			}
+		},
+	}.Run(resolved.Targets, eviction.Options{DryRun: *dryRun, MaxAge: *maxAgeOverride})
+
 	report := runReportJSON{
 		DryRun:  *dryRun,
 		Results: []runItemJSON{},
 	}
 	var exitCode int
-
-	for _, t := range resolved.Targets {
-		if t.IsDirOnly {
-			if len(t.PruneCmd) == 0 {
-				continue
-			}
-			// Full-wipe commands like `go clean -modcache` must only run when over MaxBytes.
-			if isDestructivePruneCmd(t.PruneCmd) {
-				scan, serr := cache.ScanTotals(t.Dir)
-				if serr != nil {
-					item := runItemJSON{
-						Name:  t.Name,
-						Path:  t.Dir,
-						Mode:  "native",
-						Error: serr.Error(),
-					}
-					exitCode = 1
-					if !*asJSON {
-						fmt.Fprintf(os.Stderr, "[WARN] %-10s %v\n", t.Name, serr)
-					}
-					report.Results = append(report.Results, item)
-					continue
-				}
-				if !scan.Exists || t.MaxBytes <= 0 || scan.TotalBytes <= t.MaxBytes {
-					continue
-				}
-			}
-			item := runNativePrune(t, *dryRun, *asJSON)
-			if item.Error != "" {
-				exitCode = 1
-			}
-			if item.Command != "" {
-				report.Results = append(report.Results, item)
-				if !*dryRun {
-					_ = index.DeleteTarget(index.DefaultIndexPath(), t.Dir)
-				}
-			}
-			continue
-		}
-
-		maxAge := cmp.Or(*maxAgeOverride, t.MaxAge)
-		out, err := cache.Prune(cache.PruneInput{
-			Dir:      t.Dir,
-			MaxAge:   maxAge,
-			MaxBytes: t.MaxBytes,
-			DryRun:   *dryRun,
-		})
-		item := runItemJSON{
-			Name:           t.Name,
-			Path:           t.Dir,
-			Mode:           "evict",
-			BeforeBytes:    out.BeforeBytes,
-			AfterBytes:     out.AfterBytes,
-			ReclaimedBytes: out.ReclaimedBytes,
-			RemovedFiles:   out.RemovedFiles,
-		}
-		if err != nil {
-			item.Error = err.Error()
+	for _, r := range results {
+		if r.Err != nil {
 			exitCode = 1
-			if !*asJSON {
-				fmt.Fprintf(os.Stderr, "[WARN] %-10s %v\n", t.Name, err)
-			}
-			if !*dryRun {
-				_ = index.DeleteTarget(index.DefaultIndexPath(), t.Dir)
-			}
-			report.TotalReclaimedBytes += out.ReclaimedBytes
-			report.Results = append(report.Results, item)
-			continue
 		}
-		if !out.Exists {
-			continue
-		}
-		if !*dryRun {
-			_ = index.UpdateTarget(index.DefaultIndexPath(), t.Dir, cache.ScanResult{
-				Dir:        t.Dir,
-				Exists:     true,
-				TotalBytes: out.AfterBytes,
-			}, time.Now().UTC())
-		}
-		report.TotalReclaimedBytes += out.ReclaimedBytes
-		report.Results = append(report.Results, item)
-
-		if !*asJSON {
-			verb := "reclaimed"
-			if *dryRun {
-				verb = "would reclaim"
-			}
-			fmt.Printf("[OK]   %-10s %s %s (%d files, %s -> %s)\n",
-				t.Name,
-				verb,
-				doctor.FormatBytes(out.ReclaimedBytes),
-				out.RemovedFiles,
-				doctor.FormatBytes(out.BeforeBytes),
-				doctor.FormatBytes(out.AfterBytes),
-			)
-		}
+		report.TotalReclaimedBytes += r.Outcome.ReclaimedBytes
+		report.Results = append(report.Results, newRunItemJSON(r))
 	}
-
 	report.TotalReclaimed = doctor.FormatBytes(report.TotalReclaimedBytes)
+
 	if *asJSON {
 		if code := writeJSON(report); code != 0 {
 			return code
@@ -366,48 +291,63 @@ func cmdRun(args []string) int {
 	return exitCode
 }
 
-func isDestructivePruneCmd(cmd []string) bool {
-	return slices.Equal(cmd, []string{"go", "clean", "-modcache"})
+// commandOutput keeps what a native command prints out of the JSON on stdout.
+func commandOutput(asJSON bool) *os.File {
+	if asJSON {
+		return os.Stderr
+	}
+	return os.Stdout
 }
 
-func runNativePrune(t paths.Target, dryRun, asJSON bool) runItemJSON {
+func newRunItemJSON(r eviction.Result) runItemJSON {
 	item := runItemJSON{
-		Name: t.Name,
-		Path: t.Dir,
-		Mode: "native",
+		Name:           r.Target.Name,
+		Path:           r.Target.Dir,
+		Mode:           "evict",
+		BeforeBytes:    r.Outcome.BeforeBytes,
+		AfterBytes:     r.Outcome.AfterBytes,
+		ReclaimedBytes: r.Outcome.ReclaimedBytes,
+		RemovedFiles:   r.Outcome.RemovedFiles,
+		Command:        strings.Join(r.Command, " "),
 	}
-	if _, err := os.Stat(t.Dir); err != nil {
-		return item
+	if r.Target.IsDirOnly {
+		item.Mode = "native"
 	}
-	if _, err := exec.LookPath(t.PruneCmd[0]); err != nil {
-		return item
-	}
-	cmdLine := strings.Join(t.PruneCmd, " ")
-	item.Command = cmdLine
-
-	if dryRun {
-		if !asJSON {
-			fmt.Printf("[DRY]  %-10s would run: %s\n", t.Name, cmdLine)
-		}
-		return item
-	}
-	if !asJSON {
-		fmt.Printf("[RUN]  %-10s %s\n", t.Name, cmdLine)
-	}
-	cmd := exec.Command(t.PruneCmd[0], t.PruneCmd[1:]...)
-	if asJSON {
-		cmd.Stdout = os.Stderr
-	} else {
-		cmd.Stdout = os.Stdout
-	}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		item.Error = err.Error()
-		if !asJSON {
-			fmt.Fprintf(os.Stderr, "[WARN] %-10s %v\n", t.Name, err)
-		}
+	if r.Err != nil {
+		item.Error = r.Err.Error()
 	}
 	return item
+}
+
+func printStarted(r eviction.Result, dryRun bool) {
+	command := strings.Join(r.Command, " ")
+	if dryRun {
+		fmt.Printf("[DRY]  %-10s would run: %s\n", r.Target.Name, command)
+		return
+	}
+	fmt.Printf("[RUN]  %-10s %s\n", r.Target.Name, command)
+}
+
+func printFinished(r eviction.Result, dryRun bool) {
+	if r.Err != nil {
+		fmt.Fprintf(os.Stderr, "[WARN] %-10s %v\n", r.Target.Name, r.Err)
+		return
+	}
+	if r.Target.IsDirOnly {
+		return
+	}
+	verb := "reclaimed"
+	if dryRun {
+		verb = "would reclaim"
+	}
+	fmt.Printf("[OK]   %-10s %s %s (%d files, %s -> %s)\n",
+		r.Target.Name,
+		verb,
+		doctor.FormatBytes(r.Outcome.ReclaimedBytes),
+		r.Outcome.RemovedFiles,
+		doctor.FormatBytes(r.Outcome.BeforeBytes),
+		doctor.FormatBytes(r.Outcome.AfterBytes),
+	)
 }
 
 type doctorFindingJSON struct {

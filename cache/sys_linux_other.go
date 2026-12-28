@@ -9,11 +9,6 @@ import (
 	"time"
 )
 
-type fileID struct {
-	dev uint64
-	ino uint64
-}
-
 func lastAccessTime(info fs.FileInfo) time.Time {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		atime := time.Unix(int64(st.Atim.Sec), int64(st.Atim.Nsec))
@@ -32,7 +27,7 @@ func getHardlinkID(info fs.FileInfo) (fileID, bool, bool) {
 	if st.Nlink <= 1 {
 		return fileID{}, false, true
 	}
-	return fileID{dev: uint64(st.Dev), ino: uint64(st.Ino)}, true, true
+	return fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}, true, true
 }
 
 func isTransientDirErr(err error) bool {

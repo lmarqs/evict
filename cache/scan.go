@@ -9,17 +9,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
-	"time"
+
+	"github.com/alexrios/evict/internal/eviction"
 )
 
 // FileEntry holds metadata needed for age-based and LRU size-based eviction.
-type FileEntry struct {
-	Path       string
-	Size       int64
-	LastAccess time.Time
-	id         fileID
-	hasID      bool
-}
+type FileEntry = eviction.File
+
+type fileID = eviction.FileID
 
 // ScanResult summarizes a cache directory scan.
 type ScanResult struct {
@@ -270,8 +267,8 @@ func Scan(dir string) (ScanResult, error) {
 			Path:       path,
 			Size:       fi.Size(),
 			LastAccess: lastAccessTime(fi),
-			id:         id,
-			hasID:      hardlinked && known,
+			ID:         id,
+			HasID:      hardlinked && known,
 		})
 		return nil
 	})
