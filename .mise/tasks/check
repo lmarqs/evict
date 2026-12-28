@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#MISE description="Check the cooked files and the Go code: format, vet and tests"
+set -euo pipefail
+
+cook check
+
+unformatted="$(git ls-files -z --cached --others --exclude-standard '*.go' | xargs -0 gofmt -l)"
+if [[ -n "$unformatted" ]]; then
+  printf 'gofmt: not formatted:\n%s\n' "$unformatted" >&2
+  exit 1
+fi
+# Each system has files of its own, which vet on the other one does not see.
+for os in darwin linux; do
+  GOOS="$os" go vet ./...
+done
+go test -count=1 ./...

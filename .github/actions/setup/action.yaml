@@ -1,0 +1,25 @@
+name: setup
+description: Restore the caches and run .worktrees/setup, as a person does on a new clone.
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@v5
+
+    - name: Cache the Go build
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/go-build
+        key: ${{ runner.os }}-go-build-${{ github.job }}-${{ hashFiles('go.mod', '**/*.go') }}
+        restore-keys: ${{ runner.os }}-go-build-${{ github.job }}-
+
+    - name: Cache the Go modules
+      uses: actions/cache@v6
+      with:
+        path: ~/go/pkg/mod
+        key: ${{ runner.os }}-go-mod-${{ hashFiles('go.sum') }}
+        restore-keys: ${{ runner.os }}-go-mod-
+
+    - name: Run .worktrees/setup
+      shell: bash
+      run: .worktrees/setup

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#MISE description="Pack what a release would hold into dist/, and run the packed binary for this machine"
+set -euo pipefail
+
+goreleaser check
+goreleaser release --snapshot --clean
+
+for binary in dist/evict_*/evict; do
+  if [[ "$(go version -m "$binary")" != *CGO_ENABLED=0* ]]; then
+    echo "pack: $binary was built with cgo, so it needs the C library of the machine that built it" >&2
+    exit 1
+  fi
+done
+
+dir="$(mktemp -d)"
+trap 'rm -rf "$dir"' EXIT
+tar -xzf dist/*_"$(go env GOOS)_$(go env GOARCH)".tar.gz -C "$dir"
+
+out="$("$dir/evict" version)"
+if [[ "$out" != "evict "*-snapshot ]]; then
+  printf 'pack: the packed evict printed:\n%s\n' "$out" >&2
+  exit 1
+fi
