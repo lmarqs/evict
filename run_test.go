@@ -1,0 +1,224 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alexrios/evict/index"
+)
+
+var update = flag.Bool("update", false, "rewrite testdata/run from the current output")
+
+// runFixture is a throwaway home whose PATH holds only stand-ins for the native commands.
+type runFixture struct {
+	dir    string
+	config string
+}
+
+func newRunFixture(t *testing.T) runFixture {
+	t.Helper()
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	bin := filepath.Join(dir, "bin")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(home, "run"))
+	t.Setenv("PATH", bin)
+	for name, script := range map[string]string{
+		"go":   "echo \"go $*\"",
+		"tidy": "echo \"tidy $*\"; echo note >&2",
+		"fail": "exit 3",
+	} {
+		writeFile(t, filepath.Join(bin, name), "#!/bin/sh\n"+script+"\n", 0o755)
+	}
+
+	now := time.Now()
+	for path, age := range map[string]time.Duration{
+		"files/aged":       40 * 24 * time.Hour,
+		"files/sub/older":  3 * time.Hour,
+		"files/sub/newer":  2 * time.Hour,
+		"files/newest":     time.Hour,
+		"under/kept":       time.Hour,
+		"mod-over/x":       time.Hour,
+		"mod-under/x":      time.Hour,
+		"tidy/x":           time.Hour,
+		"fail/x":           time.Hour,
+		"no-binary/x":      time.Hour,
+		"last-is-fine/new": time.Hour,
+	} {
+		full := filepath.Join(dir, path)
+		writeFile(t, full, strings.Repeat("x", 1000), 0o644)
+		if err := os.Chtimes(full, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(dir, "not-a-dir"), "x", 0o644)
+
+	config := `mode = "replace"
+[[target]]
+name = "files"
+path = "DIR/files"
+max_age = "30d"
+max_size = "2000"
+[[target]]
+name = "under"
+path = "DIR/under"
+max_size = "1MiB"
+[[target]]
+name = "missing"
+path = "DIR/missing"
+max_size = "1"
+[[target]]
+name = "broken"
+path = "DIR/not-a-dir"
+max_size = "1"
+[[target]]
+name = "mod-over"
+path = "DIR/mod-over"
+max_size = "10"
+prune_cmd = ["go", "clean", "-modcache"]
+[[target]]
+name = "mod-under"
+path = "DIR/mod-under"
+max_size = "1MiB"
+prune_cmd = ["go", "clean", "-modcache"]
+[[target]]
+name = "mod-broken"
+path = "DIR/not-a-dir"
+max_size = "1"
+prune_cmd = ["go", "clean", "-modcache"]
+[[target]]
+name = "tidy"
+path = "DIR/tidy"
+max_size = "1MiB"
+prune_cmd = ["tidy", "--all"]
+[[target]]
+name = "fail"
+path = "DIR/fail"
+max_size = "1MiB"
+prune_cmd = ["fail"]
+[[target]]
+name = "no-binary"
+path = "DIR/no-binary"
+prune_cmd = ["not-installed"]
+[[target]]
+name = "no-dir"
+path = "DIR/missing"
+prune_cmd = ["tidy"]
+[[target]]
+name = "last"
+path = "DIR/last-is-fine"
+max_size = "1MiB"
+`
+	path := filepath.Join(dir, "config.toml")
+	writeFile(t, path, strings.ReplaceAll(config, "DIR", dir), 0o644)
+	return runFixture{dir: dir, config: path}
+}
+
+func writeFile(t *testing.T, path, content string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// combinedOutput sends stdout and stderr to one file, so that their order counts too.
+func combinedOutput(t *testing.T, fn func() int) (int, string) {
+	t.Helper()
+	f, err := os.Create(filepath.Join(t.TempDir(), "output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	stdout, stderr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = f, f
+	defer func() { os.Stdout, os.Stderr = stdout, stderr }()
+	code := fn()
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return code, string(out)
+}
+
+func (f runFixture) files(t *testing.T) string {
+	t.Helper()
+	var left []string
+	err := filepath.WalkDir(f.dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(f.dir, path)
+		if !d.IsDir() && !strings.HasPrefix(rel, "bin/") && !strings.HasPrefix(rel, "home/") {
+			left = append(left, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(left, "\n") + "\n"
+}
+
+// TestRunOutput pins what `evict run` prints, exits with, leaves on disk and records in the index.
+func TestRunOutput(t *testing.T) {
+	for name, args := range map[string][]string{
+		"run":              nil,
+		"run-json":         {"--json"},
+		"dry-run":          {"--dry-run"},
+		"dry-run-json":     {"--dry-run", "--json"},
+		"max-age-override": {"--dry-run", "--max-age", "90m"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRunFixture(t)
+			// An index that knows every target shows which entries a run drops or rewrites.
+			if code, out := combinedOutput(t, func() int { return cmdStatus([]string{"--json", "--config", f.config}) }); code != 0 {
+				t.Fatalf("status exited %d: %s", code, out)
+			}
+			code, out := combinedOutput(t, func() int { return cmdRun(append(args, "--config", f.config)) })
+
+			got := fmt.Sprintf("exit %d\n--- output\n%s--- files\n%s--- index\n%s", code, out, f.files(t), indexed(t))
+			got = strings.ReplaceAll(got, f.dir, "DIR")
+
+			golden := filepath.Join("testdata", "run", name+".txt")
+			if *update {
+				writeFile(t, golden, got, 0o644)
+			}
+			want, err := os.ReadFile(golden)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != string(want) {
+				t.Errorf("output differs from %s\ngot:\n%s\nwant:\n%s", golden, got, want)
+			}
+		})
+	}
+}
+
+func indexed(t *testing.T) string {
+	t.Helper()
+	store, err := index.Load(index.DefaultIndexPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	for _, dir := range slices.Sorted(maps.Keys(store.Entries)) {
+		e := store.Entries[dir]
+		fmt.Fprintf(&out, "%s exists=%v bytes=%d\n", dir, e.Exists, e.TotalBytes)
+	}
+	return out.String()
+}
