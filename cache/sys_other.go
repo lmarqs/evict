@@ -11,8 +11,8 @@ func lastAccessTime(info fs.FileInfo) time.Time {
 	return info.ModTime()
 }
 
-func getHardlinkID(_ fs.FileInfo) (fileID, bool, bool) {
-	return fileID{}, false, false
+func getHardlinkID(_ fs.FileInfo) (fileID, bool, uint64) {
+	return fileID{}, false, 0
 }
 
 func isTransientDirErr(_ error) bool {

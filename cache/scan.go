@@ -293,7 +293,7 @@ func Scan(dir string) (ScanResult, error) {
 			return nil
 		}
 		size := sizesOf(fi)
-		id, hardlinked, known := getHardlinkID(fi)
+		id, hardlinked, links := getHardlinkID(fi)
 		if hardlinked {
 			if _, dup := seen[id]; !dup {
 				seen[id] = struct{}{}
@@ -308,7 +308,8 @@ func Scan(dir string) (ScanResult, error) {
 			Allocated:  size.allocated,
 			LastAccess: lastAccessTime(fi),
 			ID:         id,
-			HasID:      hardlinked && known,
+			HasID:      hardlinked,
+			Links:      links,
 		})
 		return nil
 	})

@@ -162,3 +162,42 @@ func TestPruneMissingDir(t *testing.T) {
 		t.Fatalf("expected Exists=false, got %+v", out)
 	}
 }
+
+func TestPruneWithALinkOutside(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "cache")
+	inside, outside := filepath.Join(dir, "f"), filepath.Join(root, "outside")
+	writeSizedFile(t, inside, 5000, time.Now().Add(-10*time.Hour))
+	if err := os.Link(inside, outside); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := Prune(PruneInput{Dir: dir, MaxAge: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.RemovedFiles != 1 || out.ReclaimedBytes != 0 || out.AfterBytes != 0 {
+		t.Errorf("got %+v, want one file removed, 0 bytes reclaimed and 0 left", out)
+	}
+	if data, err := os.ReadFile(outside); err != nil || len(data) != 5000 {
+		t.Errorf("the outside link reads %d bytes, %v", len(data), err)
+	}
+}
+
+func TestScanCountsLinks(t *testing.T) {
+	dir := t.TempDir()
+	writeSizedFile(t, filepath.Join(dir, "alone"), 10, time.Now())
+	writeSizedFile(t, filepath.Join(dir, "linked"), 10, time.Now())
+	if err := os.Link(filepath.Join(dir, "linked"), filepath.Join(t.TempDir(), "outside")); err != nil {
+		t.Fatal(err)
+	}
+	scan, err := Scan(dir)
+	if err != nil || len(scan.Files) != 2 {
+		t.Fatalf("scan: %+v, %v", scan, err)
+	}
+	for _, f := range scan.Files {
+		if want := map[string]uint64{"alone": 1, "linked": 2}[filepath.Base(f.Path)]; f.Links != want {
+			t.Errorf("%s: %d links, want %d", f.Path, f.Links, want)
+		}
+	}
+}

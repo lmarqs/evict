@@ -102,6 +102,27 @@ func TestEvict(t *testing.T) {
 	}
 }
 
+func TestEvictCountsOnlyWhatIsFreed(t *testing.T) {
+	for links, reclaimed := range map[uint64]int64{
+		2: 100,
+		3: 0,   // one link is elsewhere
+		0: 100, // unknown
+	} {
+		link := func(path string) File {
+			f := file(path, 100, 2*time.Hour)
+			f.ID, f.HasID, f.Links = FileID{Dev: 1, Ino: 7}, true, links
+			return f
+		}
+		got, err := Evict([]File{link("a"), link("b")}, 100, Limits{MaxAge: time.Hour}, now, func(File) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.ReclaimedBytes != reclaimed || got.AfterBytes != 0 || got.RemovedFiles != 2 {
+			t.Errorf("%d links: got %+v, want %d bytes reclaimed and 0 left", links, got, reclaimed)
+		}
+	}
+}
+
 func TestEvictKeepsWhatIsInUse(t *testing.T) {
 	files := []File{file("oldest", 100, 3*time.Hour), file("older", 100, 2*time.Hour), file("new", 100, time.Hour)}
 	got, err := Evict(files, 300, Limits{MaxBytes: 200}, now, func(f File) error {

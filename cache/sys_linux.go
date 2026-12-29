@@ -43,15 +43,16 @@ func statLastAccess(st *syscall.Stat_t) time.Time {
 	return mtime
 }
 
-func getHardlinkID(info fs.FileInfo) (fileID, bool, bool) {
+// getHardlinkID returns the identity of a file with several links, whether it has them, and how many, 0 when unknown.
+func getHardlinkID(info fs.FileInfo) (fileID, bool, uint64) {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
-		return fileID{}, false, false
+		return fileID{}, false, 0
 	}
 	if st.Nlink <= 1 {
-		return fileID{}, false, true
+		return fileID{}, false, uint64(st.Nlink)
 	}
-	return fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}, true, true
+	return fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}, true, uint64(st.Nlink)
 }
 
 func fstatatNoFollow(dirfd int, name *byte, st *syscall.Stat_t) syscall.Errno {
@@ -198,6 +199,7 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 						LastAccess: sx.lastAccess(),
 						ID:         id,
 						HasID:      hardlinked,
+						Links:      uint64(sx.nlink),
 					})
 				}
 			}
@@ -223,6 +225,7 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 						LastAccess: statLastAccess(st),
 						ID:         id,
 						HasID:      hardlinked,
+						Links:      uint64(st.Nlink),
 					})
 				}
 			}

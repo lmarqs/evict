@@ -10,7 +10,7 @@ Over time, you end up running a dozen disconnected commands just to find out wha
 
 ## What `evict` helps you do
 
-- **Measure real cache usage** across common toolchains (`go-build`, `go-mod`, `zig`, `uv`, `mise`, `pnpm`, `npm`) with **hardlink deduplication** by `(dev, ino)` so tools like `uv` and `pnpm` aren't double-counted.
+- **Measure real cache usage** across common toolchains (`go-build`, `go-mod`, `zig`, `uv`, `mise`, `pnpm`, `npm`) with **hardlink deduplication** by `(dev, ino)` so tools like `uv` and `pnpm` aren't double-counted. `evict run` leaves a deleted file out of the reclaimed bytes while it still has a hardlink outside the cache, because its space is not freed.
 - **Evict stale files safely** using max-age and **LRU size caps** (based on last-access time on Linux and macOS), with `--dry-run` before deleting anything—or delegate to native commands (`uv cache prune`, `pnpm store prune`) when appropriate.
 - **Audit retention policies** with `evict doctor`, warning when `docker` BuildKit GC, `journald` (Linux only), or any cache directory lacks or exceeds its limits.
 - **Automate or script** with `--json` output on `status`, `run`, and `doctor`.

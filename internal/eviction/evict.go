@@ -21,6 +21,7 @@ type File struct {
 	LastAccess time.Time
 	ID         FileID `json:"-"`
 	HasID      bool   `json:"-"` // true if the file may have other hardlinks, which share ID
+	Links      uint64 `json:"-"` // all hardlinks of the file, also those outside the cache; 0 when unknown
 }
 
 // ErrInUse is what a remove function returns for a file that changed since it was listed.
@@ -37,8 +38,8 @@ type Limits struct {
 type Outcome struct {
 	Exists         bool
 	BeforeBytes    int64
-	AfterBytes     int64
-	ReclaimedBytes int64
+	AfterBytes     int64 // the size of the cache afterwards
+	ReclaimedBytes int64 // less than BeforeBytes - AfterBytes when a removed file still has a link outside the cache
 	RemovedFiles   int
 	DryRun         bool
 }
@@ -57,14 +58,16 @@ func Evict(files []File, total int64, limits Limits, now time.Time, remove func(
 		})
 	}
 
-	// Track per-inode link counts only when at least one entry may be hardlinked.
-	var linkCounts map[FileID]int
+	// Track each file's links, given and left, only when at least one entry may be hardlinked.
+	type linkCount struct{ given, left uint64 }
+	var linkCounts map[FileID]linkCount
 	for _, f := range files {
 		if f.HasID {
 			if linkCounts == nil {
-				linkCounts = make(map[FileID]int)
+				linkCounts = make(map[FileID]linkCount)
 			}
-			linkCounts[f.ID]++
+			count := linkCounts[f.ID]
+			linkCounts[f.ID] = linkCount{given: count.given + 1, left: count.left + 1}
 		}
 	}
 
@@ -75,6 +78,7 @@ func Evict(files []File, total int64, limits Limits, now time.Time, remove func(
 	}
 
 	remaining := total
+	var reclaimed int64
 	var errs []error
 	var removed int
 
@@ -97,22 +101,28 @@ func Evict(files []File, total int64, limits Limits, now time.Time, remove func(
 				continue
 			}
 		}
-		if f.HasID {
-			linkCounts[f.ID]--
-			if linkCounts[f.ID] == 0 {
-				remaining -= f.Size
-			}
-		} else {
-			remaining -= f.Size
-		}
 		removed++
+		if f.HasID {
+			count := linkCounts[f.ID]
+			count.left--
+			linkCounts[f.ID] = count
+			if count.left > 0 {
+				continue
+			}
+			if f.Links > count.given {
+				remaining -= f.Size
+				continue
+			}
+		}
+		remaining -= f.Size
+		reclaimed += f.Size
 	}
 
 	return Outcome{
 		Exists:         true,
 		BeforeBytes:    total,
 		AfterBytes:     remaining,
-		ReclaimedBytes: total - remaining,
+		ReclaimedBytes: reclaimed,
 		RemovedFiles:   removed,
 		DryRun:         remove == nil,
 	}, errors.Join(errs...)
