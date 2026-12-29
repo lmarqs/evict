@@ -2,14 +2,17 @@ package eviction
 
 import (
 	"cmp"
+	"errors"
 	"time"
 )
 
 // Caches reaches the cache directories.
 type Caches interface {
-	// Size reports a missing directory as exists=false, without an error.
+	// Size reports a missing directory as exists=false, without an error. With an UnreadableError, bytes is what it could
+	// measure.
 	Size(dir string) (bytes int64, exists bool, err error)
-	// Evict applies limits to the files in dir. A missing directory gives an Outcome that does not exist.
+	// Evict applies limits to the files in dir. A missing directory gives an Outcome that does not exist. An
+	// UnreadableError comes with the Outcome of the files that it could see.
 	Evict(dir string, limits Limits, dryRun bool) (Outcome, error)
 }
 
@@ -84,13 +87,17 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 }
 
 // isDue measures t to tell whether it is over its limit. A native target without a limit is always due, but not in a fix,
-// which is for limits only. A missing cache is never due.
+// which is for limits only. A missing cache is never due. A size that leaves out what cannot be read counts when more
+// would change nothing: without a limit, or already over it.
 func (r Runner) isDue(t Target, opts Options) (bool, error) {
 	bytes, exists, err := r.Caches.Size(t.Dir)
+	hasLimit := t.MaxBytes > 0
+	if _, ok := errors.AsType[UnreadableError](err); ok && (!hasLimit || t.OverLimit(bytes)) {
+		exists, err = true, nil
+	}
 	if err != nil || !exists {
 		return false, err
 	}
-	hasLimit := t.MaxBytes > 0
 	return t.OverLimit(bytes) || !hasLimit && !opts.Fix, nil
 }
 

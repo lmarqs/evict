@@ -98,9 +98,9 @@ func RunChecks(checks []CheckSpec) []Finding {
 }
 
 // CheckTarget converts a single cache scan outcome into a doctor Finding.
-// Missing directories return ok=false.
+// Missing directories return ok=false. An error that comes with a size makes the Finding a warning about both.
 func CheckTarget(t paths.Target, scan cache.ScanResult, err error) (Finding, bool) {
-	if err != nil {
+	if err != nil && !scan.Exists {
 		return Finding{
 			Name:    "cache:" + t.Name,
 			Status:  StatusWarn,
@@ -110,26 +110,25 @@ func CheckTarget(t paths.Target, scan cache.ScanResult, err error) (Finding, boo
 	if !scan.Exists {
 		return Finding{}, false
 	}
-	if t.OverLimit(scan.TotalBytes) {
-		suggestion := "run: evict run"
-		fixCmd := []string{"evict", "run"}
-		if len(t.PruneCmd) > 0 {
-			suggestion = "run: " + eviction.ShellLine(t.PruneCmd)
-			fixCmd = slices.Clone(t.PruneCmd)
-		}
-		return Finding{
-			Name:       "cache:" + t.Name,
-			Status:     StatusWarn,
-			Message:    fmt.Sprintf("%s is %s (limit %s)", t.Dir, formatBytes(scan.TotalBytes), formatBytes(t.MaxBytes)),
-			Suggestion: suggestion,
-			FixCmd:     fixCmd,
-		}, true
-	}
-	return Finding{
+	finding := Finding{
 		Name:    "cache:" + t.Name,
 		Status:  StatusOK,
 		Message: fmt.Sprintf("%s is %s (limit %s)", t.Dir, formatBytes(scan.TotalBytes), formatBytes(t.MaxBytes)),
-	}, true
+	}
+	if err != nil {
+		finding.Status = StatusWarn
+		finding.Message += "; " + err.Error()
+	}
+	if t.OverLimit(scan.TotalBytes) {
+		finding.Status = StatusWarn
+		finding.Suggestion = "run: evict run"
+		finding.FixCmd = []string{"evict", "run"}
+		if len(t.PruneCmd) > 0 {
+			finding.Suggestion = "run: " + eviction.ShellLine(t.PruneCmd)
+			finding.FixCmd = slices.Clone(t.PruneCmd)
+		}
+	}
+	return finding, true
 }
 
 // RunWithChecks executes configured diagnostic checks followed by cache cap checks.

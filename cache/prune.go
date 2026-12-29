@@ -24,11 +24,12 @@ type PruneInput struct {
 // PruneOutput summarizes files and bytes removed (or eligible in dry-run mode).
 type PruneOutput = eviction.Outcome
 
-// Prune scans a directory and deletes the files that eviction.Evict selects.
+// Prune scans a directory and deletes the files that eviction.Evict selects. When only a part of it can be read, the
+// output covers that part and comes with an eviction.UnreadableError.
 func Prune(in PruneInput) (PruneOutput, error) {
-	scan, err := Scan(in.Dir)
-	if err != nil {
-		return PruneOutput{}, err
+	scan, scanErr := Scan(in.Dir)
+	if scanErr != nil && !scan.Exists {
+		return PruneOutput{}, scanErr
 	}
 	if !scan.Exists {
 		return PruneOutput{Exists: false, DryRun: in.DryRun}, nil
@@ -45,7 +46,8 @@ func Prune(in PruneInput) (PruneOutput, error) {
 	var remove func(FileEntry) error
 	if !in.DryRun {
 		var d deleter
-		if len(scan.Files) > 0 { // none in a directory that cannot be read, which would not open here either
+		if len(scan.Files) > 0 { // none in a directory that disappeared during the scan, which would not open here either
+			var err error
 			if d, err = openDeleter(scan.root); err != nil {
 				return PruneOutput{}, err
 			}
@@ -53,7 +55,8 @@ func Prune(in PruneInput) (PruneOutput, error) {
 		}
 		remove = d.remove
 	}
-	return eviction.Evict(scan.Files, scan.TotalBytes, eviction.Limits{MaxAge: in.MaxAge, MinAge: in.MinAge, MaxBytes: in.MaxBytes}, now, remove)
+	out, err := eviction.Evict(scan.Files, scan.TotalBytes, eviction.Limits{MaxAge: in.MaxAge, MinAge: in.MinAge, MaxBytes: in.MaxBytes}, now, remove)
+	return out, errors.Join(scanErr, err)
 }
 
 // deleter deletes files below one directory. A link that took the place of a directory since the scan cannot lead it

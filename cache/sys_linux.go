@@ -109,7 +109,7 @@ func walkLinux(dirs []string, collectFiles, uring bool) ([]ScanResult, []error) 
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			rootErrs[i] = err
+			rootErrs[i] = statError(dir, err)
 			continue
 		}
 		if !info.IsDir() {
@@ -241,8 +241,8 @@ func walkLinux(dirs []string, collectFiles, uring bool) ([]ScanResult, []error) 
 						name = string(nameBytes)
 					}
 					recordFile(idx, cur, name, &st)
-				} else if errno != syscall.ENOENT && errno != syscall.EACCES && errno != syscall.EPERM {
-					localErrs[idx] = append(localErrs[idx], fmt.Errorf("stat %s: %w", joinPath(cur, string(nameBytes)), errno))
+				} else if errno != syscall.ENOENT {
+					localErrs[idx] = append(localErrs[idx], readError(cur, fmt.Errorf("stat %s: %w", joinPath(cur, string(nameBytes)), errno)))
 				}
 			}
 
@@ -255,8 +255,8 @@ func walkLinux(dirs []string, collectFiles, uring bool) ([]ScanResult, []error) 
 						fallbackStat(activeFD, meta.rootIdx, meta.dir, nameBytes, meta.unknown)
 						return
 					}
-					if errno != syscall.ENOENT && errno != syscall.EACCES && errno != syscall.EPERM {
-						localErrs[meta.rootIdx] = append(localErrs[meta.rootIdx], fmt.Errorf("statx %s: %w", joinPath(meta.dir, string(nameBytes)), errno))
+					if errno != syscall.ENOENT {
+						localErrs[meta.rootIdx] = append(localErrs[meta.rootIdx], readError(meta.dir, fmt.Errorf("statx %s: %w", joinPath(meta.dir, string(nameBytes)), errno)))
 					}
 					return
 				}
@@ -329,11 +329,10 @@ func walkLinux(dirs []string, collectFiles, uring bool) ([]ScanResult, []error) 
 					}
 				}
 				if openErr != nil {
-					if !errors.Is(openErr, os.ErrPermission) &&
-						!errors.Is(openErr, os.ErrNotExist) &&
+					if !errors.Is(openErr, os.ErrNotExist) &&
 						!errors.Is(openErr, syscall.ELOOP) &&
 						!errors.Is(openErr, syscall.ENOTDIR) {
-						localErrs[idx] = append(localErrs[idx], fmt.Errorf("open %s: %w", cur, openErr))
+						localErrs[idx] = append(localErrs[idx], readError(cur, fmt.Errorf("open %s: %w", cur, openErr)))
 					}
 				} else {
 					for {
@@ -392,8 +391,8 @@ func walkLinux(dirs []string, collectFiles, uring bool) ([]ScanResult, []error) 
 							}
 						}
 						if readErr != nil {
-							if !errors.Is(readErr, os.ErrPermission) && !errors.Is(readErr, os.ErrNotExist) {
-								localErrs[idx] = append(localErrs[idx], fmt.Errorf("readdir %s: %w", cur, readErr))
+							if !errors.Is(readErr, os.ErrNotExist) {
+								localErrs[idx] = append(localErrs[idx], readError(cur, fmt.Errorf("readdir %s: %w", cur, readErr)))
 							}
 							break
 						}
@@ -451,10 +450,7 @@ func walkLinux(dirs []string, collectFiles, uring bool) ([]ScanResult, []error) 
 		if rootErrs[i] != nil {
 			continue
 		}
-		if err := errors.Join(errList[i]...); err != nil {
-			results[i] = ScanResult{}
-			rootErrs[i] = err
-		}
+		results[i], rootErrs[i] = results[i].finish(errList[i])
 	}
 	return results, rootErrs
 }

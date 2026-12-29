@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"sync"
+	"syscall"
 
 	"github.com/alexrios/evict/internal/eviction"
 )
@@ -65,8 +67,51 @@ func (s *sizes) subtract(o sizes) {
 	s.allocated -= o.allocated
 }
 
+// finish returns what a scan of r.Dir gives when its walk met errs: r, with an eviction.UnreadableError for the
+// directories below that could not be read, or nothing but the error when the walk failed or could not read r.Dir itself.
+func (r ScanResult) finish(errs []error) (ScanResult, error) {
+	var failures []error
+	reasons := map[string]error{} // of each directory that could not be read
+	for _, err := range errs {
+		if unreadable, ok := errors.AsType[eviction.UnreadableError](err); ok {
+			reasons[unreadable.Dir] = unreadable.Err
+		} else {
+			failures = append(failures, err)
+		}
+	}
+	if len(failures) > 0 {
+		return ScanResult{}, errors.Join(failures...)
+	}
+	if reason, ok := reasons[r.root]; ok {
+		return ScanResult{}, eviction.UnreadableError{Dir: r.Dir, Whole: true, Err: reason}
+	}
+	if len(reasons) == 0 {
+		return r, nil
+	}
+	first := slices.Min(slices.Collect(maps.Keys(reasons)))
+	return r, eviction.UnreadableError{Dir: first, More: len(reasons) - 1, Err: reasons[first]}
+}
+
+// readError is err, which reading dir or the metadata of a file in it gave: an eviction.UnreadableError of dir when the
+// permission is missing.
+func readError(dir string, err error) error {
+	if errno, ok := errors.AsType[syscall.Errno](err); ok && errors.Is(errno, os.ErrPermission) {
+		return eviction.UnreadableError{Dir: dir, Err: errno}
+	}
+	return err
+}
+
+// statError is err, which the stat of the cache dir gave.
+func statError(dir string, err error) error {
+	if unreadable, ok := errors.AsType[eviction.UnreadableError](readError(dir, err)); ok {
+		unreadable.Whole = true
+		return unreadable
+	}
+	return err
+}
+
 // ScanTotals computes Exists and hardlink-deduplicated TotalBytes for dir without
-// allocating or retaining per-file FileEntry records.
+// allocating or retaining per-file FileEntry records. Its errors are those of Scan.
 func ScanTotals(dir string) (ScanResult, error) {
 	return scanTotalsFast(dir)
 }
@@ -92,7 +137,7 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			rootErrs[i] = err
+			rootErrs[i] = statError(dir, err)
 			continue
 		}
 		if !info.IsDir() {
@@ -105,6 +150,7 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 			continue
 		}
 		results[i].Exists = true
+		results[i].root = root
 		queue = append(queue, dirTask{rootIdx: i, dir: root})
 	}
 	if len(queue) == 0 {
@@ -160,14 +206,14 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 				subdirs = subdirs[:0]
 				f, openErr := os.Open(cur)
 				if openErr != nil {
-					if !errors.Is(openErr, os.ErrPermission) && !errors.Is(openErr, os.ErrNotExist) && !isTransientDirErr(openErr) {
-						localErrs[idx] = append(localErrs[idx], openErr)
+					if !errors.Is(openErr, os.ErrNotExist) && !isTransientDirErr(openErr) {
+						localErrs[idx] = append(localErrs[idx], readError(cur, openErr))
 					}
 				} else {
 					entries, readErr := f.ReadDir(-1)
 					_ = f.Close()
-					if readErr != nil && !errors.Is(readErr, os.ErrPermission) && !errors.Is(readErr, os.ErrNotExist) && !isTransientDirErr(readErr) {
-						localErrs[idx] = append(localErrs[idx], readErr)
+					if readErr != nil && !errors.Is(readErr, os.ErrNotExist) && !isTransientDirErr(readErr) {
+						localErrs[idx] = append(localErrs[idx], readError(cur, readErr))
 					}
 					for _, d := range entries {
 						if d.Type()&fs.ModeSymlink != 0 {
@@ -179,10 +225,9 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 						}
 						fi, err := d.Info()
 						if err != nil {
-							if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
-								continue
+							if !errors.Is(err, os.ErrNotExist) {
+								localErrs[idx] = append(localErrs[idx], readError(cur, err))
 							}
-							localErrs[idx] = append(localErrs[idx], err)
 							continue
 						}
 						if !fi.Mode().IsRegular() {
@@ -240,16 +285,14 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 		if rootErrs[i] != nil {
 			continue
 		}
-		if err := errors.Join(errList[i]...); err != nil {
-			results[i] = ScanResult{}
-			rootErrs[i] = err
-		}
+		results[i], rootErrs[i] = results[i].finish(errList[i])
 	}
 	return results, rootErrs
 }
 
 // Scan walks dir and records all regular files with their size and last-access timestamp.
-// Missing directories return Exists=false with a nil error.
+// Missing directories return Exists=false with a nil error. When only directories below dir cannot be read, the result
+// has everything else and comes with an eviction.UnreadableError; with any other error it is empty.
 func Scan(dir string) (ScanResult, error) {
 	if res, err, ok := scanFullFast(dir); ok {
 		return res, err
@@ -274,7 +317,7 @@ func scanPortable(dir string) (ScanResult, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return ScanResult{Dir: dir, Exists: false}, nil
 		}
-		return ScanResult{}, err
+		return ScanResult{}, statError(dir, err)
 	}
 	if !info.IsDir() {
 		return ScanResult{}, fmt.Errorf("not a directory: %s", dir)
@@ -287,22 +330,29 @@ func scanPortable(dir string) (ScanResult, error) {
 
 	res := ScanResult{Dir: dir, Exists: true, root: root}
 	seen := make(map[fileID]struct{})
+	var unreadable []error
+	// skip returns the errors that end the walk.
+	skip := func(dir string, err error) error {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		err = readError(dir, err)
+		if _, ok := errors.AsType[eviction.UnreadableError](err); !ok {
+			return err
+		}
+		unreadable = append(unreadable, err)
+		return nil
+	}
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
-			if errors.Is(walkErr, os.ErrPermission) || errors.Is(walkErr, os.ErrNotExist) {
-				return nil
-			}
-			return walkErr
+			return skip(path, walkErr)
 		}
 		if d.IsDir() || d.Type()&fs.ModeSymlink != 0 {
 			return nil
 		}
 		fi, err := d.Info()
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
-				return nil
-			}
-			return err
+			return skip(filepath.Dir(path), err)
 		}
 		if !fi.Mode().IsRegular() {
 			return nil
@@ -331,7 +381,7 @@ func scanPortable(dir string) (ScanResult, error) {
 	if err != nil {
 		return ScanResult{}, err
 	}
-	return res, nil
+	return res.finish(unreadable)
 }
 
 // scanTotalsPortable computes hardlink-deduplicated totals in parallel using unsorted

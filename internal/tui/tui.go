@@ -18,6 +18,7 @@ type cacheRow struct {
 	target  paths.Target
 	bytes   int64
 	exists  bool
+	partly  bool // bytes leaves out what cannot be read
 	scanErr string
 }
 
@@ -202,7 +203,7 @@ func collectSnapshot(targets []paths.Target, checks []doctor.CheckSpec, allocate
 		if f, ok := doctor.CheckTarget(t, scan, err); ok {
 			findings = append(findings, f)
 		}
-		if err != nil {
+		if err != nil && !scan.Exists {
 			rows = append(rows, cacheRow{target: t, exists: true, scanErr: err.Error()})
 			continue
 		}
@@ -214,6 +215,7 @@ func collectSnapshot(targets []paths.Target, checks []doctor.CheckSpec, allocate
 			target: t,
 			bytes:  scan.TotalBytes,
 			exists: true,
+			partly: err != nil,
 		})
 	}
 
@@ -325,6 +327,9 @@ func (m *model) renderCaches() string {
 		state := "OK"
 		if r.target.OverLimit(r.bytes) {
 			state = "OVER"
+		}
+		if r.partly {
+			state = "ERR"
 		}
 		fmt.Fprintf(&b, "%s%-10s %10s %10s  %-6s  %s\n",
 			prefix,
