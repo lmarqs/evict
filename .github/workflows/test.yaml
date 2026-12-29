@@ -14,3 +14,17 @@ jobs:
 
       - name: Check
         run: mise run check
+
+  service:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Build
+        run: mise run build
+
+      - name: Test the systemd service
+        run: mise run test:service

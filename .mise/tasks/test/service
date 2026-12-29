@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+#MISE description="Install the systemd service and check that it deletes only in caches; GitHub Actions only"
+set -euo pipefail
+
+if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
+  echo "test:service: installs into /etc and /usr/local, so it runs only in GitHub Actions" >&2
+  exit 1
+fi
+
+user="$(id -un)"
+unit="evict@$user.service"
+inside="$HOME/.cache/evict-inside"
+outside="$HOME/evict-outside"
+memory=/dev/shm/evict-memory
+failures=0
+
+fail() {
+  echo "test:service: $1" >&2
+  failures=$((failures + 1))
+}
+
+# Writes the settings, with one target for each directory given.
+configure() {
+  local dir
+  {
+    echo 'mode = "replace"'
+    for dir in "$@"; do
+      printf '\n[[target]]\nname = "%s"\npath = "%s"\nmax_size = "1B"\nmin_age = "0"\n' "${dir##*/}" "$dir"
+    done
+  } | sudo tee /etc/evict/config.toml >/dev/null
+}
+
+# Fails with message $2 unless the journal of the service's last start has a line that matches $1.
+expect_in_journal() {
+  local invocation journal
+  invocation="$(systemctl show -p InvocationID --value "$unit")"
+  sudo journalctl --sync
+  journal="$(sudo journalctl --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$invocation")"
+  grep -q "$1" <<<"$journal" || fail "$2"
+}
+
+sudo install -m 0755 dist/evict /usr/local/bin/evict
+sudo install -m 0644 systemd/evict@.service systemd/evict@.timer /etc/systemd/system/
+sudo install -d -m 0755 /etc/evict
+sudo systemctl daemon-reload
+# verify exits 0 after a setting it cannot parse, and also reports units that evict's depend on.
+if ! problems="$(systemd-analyze verify /etc/systemd/system/evict@.service /etc/systemd/system/evict@.timer 2>&1)" ||
+  [[ "$problems" == *evict@* ]]; then
+  printf '%s\n' "$problems" >&2
+  fail "systemd-analyze verify found a problem in the units"
+fi
+
+mkdir -p "$inside" "$outside" "$memory"
+echo cached >"$inside/file"
+echo precious >"$outside/file"
+echo precious >"$memory/file"
+
+configure "$inside" "$outside" "$memory"
+if sudo systemctl start "$unit"; then
+  fail "the service succeeded, although two targets are outside the directories it can write"
+fi
+status="$(systemctl show -p ExecMainStatus --value "$unit")"
+[[ "$status" == 1 ]] || fail "evict exited with $status, expected 1"
+expect_in_journal 'evict-outside.*read-only file system' \
+  "the journal of the first run does not say that evict-outside is on a read-only file system"
+expect_in_journal 'evict-memory.*read-only file system' \
+  "the journal of the first run does not say that evict-memory is on a read-only file system"
+[[ ! -e "$inside/file" ]] || fail "the file inside ~/.cache is still there"
+[[ -e "$outside/file" ]] || fail "the file outside the caches is gone"
+[[ -e "$memory/file" ]] || fail "the file in /dev/shm is gone"
+
+configure "$inside"
+echo cached >"$inside/new-file"
+sudo systemctl start "$unit" || fail "the service failed with only the target inside ~/.cache"
+[[ ! -e "$inside/new-file" ]] || fail "the second run left the new file inside ~/.cache"
+
+# A writable home stands in for a machine where systemd cannot apply the sandbox.
+echo cached >"$inside/unconfined-file"
+sudo install -d -m 0755 /etc/systemd/system/evict@.service.d
+printf '[Service]\nProtectHome=no\n' | sudo tee /etc/systemd/system/evict@.service.d/unconfined.conf >/dev/null
+sudo systemctl daemon-reload
+if sudo systemctl start "$unit"; then
+  fail "the service succeeded with a writable home"
+fi
+expect_in_journal 'evict not started: .* is not mounted read-only' \
+  "the journal of the third run does not say that the home is not mounted read-only"
+[[ -e "$inside/unconfined-file" ]] || fail "evict ran with a writable home"
+
+if ((failures > 0)); then
+  sudo journalctl --no-pager -u "$unit" >&2
+  exit 1
+fi

@@ -11,6 +11,8 @@ Stack: Go 1.27.5, with `github.com/BurntSushi/toml` for the configuration and `g
 - Build: `mise run build` writes `dist/evict`; `mise run pack` packs the release archives into `dist/`.
 - Test one package: `go test -count=1 ./<package>`.
 - Before each commit: `mise run check`
+- `mise run test:service` tests the systemd service. It installs into `/etc` and `/usr/local`, so it runs only in GitHub
+  Actions.
 <!-- cook:begin io.github.lmarqs.cookbook:git#worktrees/worktrees -->
 <!-- io.github.lmarqs.cookbook:git#worktrees --instructions=AGENTS.md -->
 - Worktrees: branch `<branch>` is checked out at `.worktrees/<branch>`; `.worktrees/README.md` says how to
@@ -28,6 +30,7 @@ where a sandbox blocks it.
   (`doctor --fix`) start delete anything. `doctor/` runs each `command` check of the configuration, whatever that
   command does: on `evict doctor`, and on each refresh of the interactive screen.
 - Which directories are caches, and their default limits: `paths/`. The TOML that changes them: `config/`.
+- The systemd service and timer: `systemd/`. Every directory the service may delete in is a `ReadWritePaths=` line there.
 - `doctor/` checks retention settings, `index/` holds the size index and its Linux daemon, and `internal/tui/` the
   interactive screen.
 

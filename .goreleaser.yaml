@@ -34,6 +34,9 @@ archives:
     files:
       - LICENSE
       - README.md
+      - config.example
+      - docs/service.md
+      - systemd/*
 
 checksum:
   name_template: checksums.txt

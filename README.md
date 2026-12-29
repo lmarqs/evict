@@ -224,39 +224,9 @@ Any other directory is accepted, `~/Documents` included, so check each `path` wi
 
 ## Scheduling periodic runs
 
-### Linux (`systemd --user`)
+### Linux (`systemd`)
 
-`~/.config/systemd/user/evict.service`:
-
-```ini
-[Unit]
-Description=Trim stale developer caches
-
-[Service]
-Type=oneshot
-ExecStart=%h/.local/bin/evict run
-```
-
-`~/.config/systemd/user/evict.timer`:
-
-```ini
-[Unit]
-Description=Weekly evict run
-
-[Timer]
-OnCalendar=weekly
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-```
-
-Enable it:
-
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now evict.timer
-```
+[docs/service.md](docs/service.md) installs a system service and timer that trim a user's caches every hour. On disk the service can delete only in that user's `~/.cache` and `~/.npm/_cacache`, or where these lead when they are links, and in a `/tmp` and `/var/tmp` of its own.
 
 ### macOS (`launchd`)
 

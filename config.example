@@ -1,0 +1,32 @@
+# Settings for the systemd service, installed as /etc/evict/config.toml; docs/service.md has the steps.
+# Only the caches listed here are trimmed.
+mode = "replace"
+
+# Count the disk space that files take up, which is what a deletion frees.
+size = "allocated"
+
+# Files used in the last two hours stay, even in a cache over its max_size; min_age in a [[target]] changes that time.
+
+# Left out, because evict deletes single files and these break when one is missing: Go modules (~/go/pkg/mod), uv
+# (~/.cache/uv), the pnpm store and npx (~/.npm/_npx).
+
+# Go itself removes the entries it has not used for some days, so this needs no max_age.
+[[target]]
+name = "go-build"
+category = "go"
+path = "~/.cache/go-build"
+max_size = "20GiB"
+
+[[target]]
+name = "pip"
+category = "python"
+path = "~/.cache/pip"
+max_size = "5GiB"
+max_age = "30d"
+
+[[target]]
+name = "npm-cacache"
+category = "node"
+path = "~/.npm/_cacache"
+max_size = "5GiB"
+max_age = "30d"
