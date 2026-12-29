@@ -12,15 +12,16 @@ import (
 
 // fakes stands in for the disk, the native commands and the index, and logs what each is asked to change.
 type fakes struct {
-	sizes     map[string]int64  // the directories that exist
-	links     map[string]string // where the links lead
-	broken    string            // the directory that cannot be read
-	vanishes  string            // the directory that is gone once it was resolved
-	dangling  string            // the link whose target is missing
-	installed []string
-	fails     string // the native command that fails
-	checked   []string
-	log       []string
+	sizes       map[string]int64  // the directories that exist
+	links       map[string]string // where the links lead
+	broken      string            // the directory that cannot be read
+	unscannable string            // the directory that is there but whose size cannot be told
+	vanishes    string            // the directory that is gone once it was resolved
+	dangling    string            // the link whose target is missing
+	installed   []string
+	fails       string // the native command that fails
+	checked     []string
+	log         []string
 }
 
 var errBroken = errors.New("broken")
@@ -64,8 +65,15 @@ func (f *fakes) Same(a, b string) (bool, error) {
 }
 
 func (f *fakes) Size(dir string) (int64, bool, error) {
-	if dir == f.broken {
+	if dir == f.broken || dir == f.unscannable {
 		return 0, false, errBroken
+	}
+	if dir == f.vanishes {
+		return 100, true, nil
+	}
+	dir = path.Clean(dir)
+	if to, ok := f.links[dir]; ok {
+		dir = to
 	}
 	bytes, ok := f.sizes[dir]
 	return bytes, ok, nil
@@ -82,8 +90,8 @@ func (f *fakes) Evict(dir string, limits Limits, dryRun bool) (Outcome, error) {
 
 func (f *fakes) Installed(name string) bool { return slices.Contains(f.installed, name) }
 
-func (f *fakes) Run(command []string, env map[string]string) error {
-	f.logf("run %s", ShellLine(Target{PruneCmd: command, PruneEnv: env}.Command()))
+func (f *fakes) Run(command []string) error {
+	f.logf("run %s", ShellLine(command))
 	if command[0] == f.fails {
 		return errBroken
 	}
@@ -95,10 +103,9 @@ func (f *fakes) Forget(dir string)              { f.logf("forget %s", dir) }
 
 func TestRun(t *testing.T) {
 	files := Target{Name: "files", Dir: "/c", MaxAge: time.Hour, MinAge: 2 * time.Hour, MaxBytes: 10}
-	native := Target{Name: "native", Dir: "/c", PruneCmd: []string{"uv", "cache", "prune"}, IsDirOnly: true}
-	wiping := Target{Name: "wiping", Dir: "/c", MaxBytes: 10, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true}
-	uncapped := wiping
-	uncapped.MaxBytes = 0
+	native := Target{Name: "native", Dir: "/c", MaxBytes: 10, PruneCmd: []string{"uv", "cache", "prune"}, IsDirOnly: true}
+	unlimited := native
+	unlimited.MaxBytes = 0
 
 	for name, tc := range map[string]struct {
 		target  Target
@@ -111,27 +118,25 @@ func TestRun(t *testing.T) {
 		results int
 		err     error
 	}{
-		"files":                       {target: files, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
-		"files, dry":                  {target: files, opts: Options{DryRun: true}, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=true", "finished"}, results: 1},
-		"files, other age":            {target: files, opts: Options{MaxAge: time.Minute}, log: []string{"evict /c age=1m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
-		"files, missing":              {target: files, size: -1},
-		"files, broken":               {target: files, broken: true, log: []string{"finished", "forget /c"}, results: 1, err: errBroken},
-		"native":                      {target: native, log: []string{"started", "run uv cache prune", "forget /c", "finished"}, results: 1},
-		"native, dry":                 {target: native, opts: Options{DryRun: true}, log: []string{"started"}, results: 1},
-		"native, missing":             {target: native, size: -1},
-		"native, no binary":           {target: native, missing: true},
-		"native, fails":               {target: native, fails: true, log: []string{"started", "run uv cache prune", "finished", "forget /c"}, results: 1, err: errBroken},
-		"native, broken":              {target: native, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
-		"native, broken, dry":         {target: native, opts: Options{DryRun: true}, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
-		"native, broken, no binary":   {target: native, broken: true, missing: true, log: []string{"finished"}, results: 1, err: errBroken},
-		"wiping, broken, without cap": {target: uncapped, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
-		"wiping, at the cap":          {target: wiping, size: 10},
-		"wiping, over the cap":        {target: wiping, size: 11, log: []string{"started", "run go clean -modcache", "forget /c", "finished"}, results: 1},
-		"wiping, without cap":         {target: uncapped, size: 1 << 40},
-		"wiping, broken":              {target: wiping, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"files":                     {target: files, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
+		"files, dry":                {target: files, opts: Options{DryRun: true}, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=true", "finished"}, results: 1},
+		"files, other age":          {target: files, opts: Options{MaxAge: time.Minute}, log: []string{"evict /c age=1m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
+		"files, missing":            {target: files, size: -1},
+		"files, broken":             {target: files, broken: true, log: []string{"finished", "forget /c"}, results: 1, err: errBroken},
+		"native":                    {target: native, size: 11, log: []string{"started", "run uv cache prune", "forget /c", "finished"}, results: 1},
+		"native, dry":               {target: native, size: 11, opts: Options{DryRun: true}, log: []string{"started"}, results: 1},
+		"native, at the limit":      {target: native, size: 10},
+		"native, at the limit, dry": {target: native, size: 10, opts: Options{DryRun: true}},
+		"native, no limit":          {target: unlimited, size: 1 << 40},
+		"native, missing":           {target: native, size: -1},
+		"native, no binary":         {target: native, size: 11, missing: true},
+		"native, fails":             {target: native, size: 11, fails: true, log: []string{"started", "run uv cache prune", "finished", "forget /c"}, results: 1, err: errBroken},
+		"native, broken":            {target: native, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"native, broken, dry":       {target: native, opts: Options{DryRun: true}, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"native, broken, no binary": {target: native, broken: true, missing: true, log: []string{"finished"}, results: 1, err: errBroken},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := &fakes{sizes: map[string]int64{"/c": tc.size}, installed: []string{"uv", "go"}}
+			f := &fakes{sizes: map[string]int64{"/c": tc.size}, installed: []string{"uv"}}
 			if tc.size < 0 {
 				delete(f.sizes, "/c")
 			}
@@ -264,10 +269,9 @@ func TestRunHandsOnTheCheckedPath(t *testing.T) {
 func TestRunSkipsADirectoryThatVanishes(t *testing.T) {
 	for name, target := range map[string]Target{
 		"files":  {Dir: "/c", MaxBytes: 10},
-		"native": {Dir: "/c", PruneCmd: []string{"uv", "cache", "prune"}, IsDirOnly: true},
-		"wiping": {Dir: "/c", MaxBytes: 10, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true},
+		"native": {Dir: "/c", MaxBytes: 10, PruneCmd: []string{"uv", "cache", "prune"}, IsDirOnly: true},
 	} {
-		f := &fakes{vanishes: "/c", installed: []string{"uv", "go"}}
+		f := &fakes{vanishes: "/c", installed: []string{"uv"}}
 		results := Runner{
 			Caches: f, Commands: f, Index: f, Protected: []string{"/home/u"},
 			Started: func(Result) { f.logf("started") }, Finished: func(Result) { f.logf("finished") },
@@ -275,6 +279,20 @@ func TestRunSkipsADirectoryThatVanishes(t *testing.T) {
 		f.log = slices.DeleteFunc(f.log, func(line string) bool { return strings.HasPrefix(line, "evict ") })
 		if len(results) != 0 || len(f.log) != 0 {
 			t.Errorf("%s: got %+v and did %q, want nothing", name, results, f.log)
+		}
+	}
+}
+
+func TestRunReportsANativeCacheThatItCannotMeasure(t *testing.T) {
+	native := Target{Dir: "/c", MaxBytes: 10, PruneCmd: []string{"uv", "cache", "prune"}, IsDirOnly: true}
+	for _, opts := range []Options{{}, {DryRun: true}, {Fix: true}} {
+		f := &fakes{sizes: map[string]int64{"/c": 11}, unscannable: "/c", installed: []string{"uv"}}
+		results := Runner{
+			Caches: f, Commands: f, Index: f, Protected: []string{"/home/u"},
+			Started: func(Result) { f.logf("started") }, Finished: func(Result) {},
+		}.Run([]Target{native}, opts)
+		if len(results) != 1 || !errors.Is(results[0].Err, errBroken) || slices.Contains(f.log, "started") {
+			t.Errorf("%+v: got %+v and did %q, want only the error", opts, results, f.log)
 		}
 	}
 }

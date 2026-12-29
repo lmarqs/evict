@@ -16,7 +16,7 @@ import (
 const headerComment = `# What evict works on: a cache or check that is not listed in this directory does not exist for it.
 #
 # "evict init" wrote the built-in caches and checks here, with the paths that the environment gave at that moment. When a
-# cache moves, change its path, also where prune_cmd or prune_env repeats it. Delete an entry that you do not want.
+# cache moves, change its path, also where prune_cmd repeats it. Delete an entry that you do not want.
 #
 # evict reads this file first and then the other *.toml files of the directory. No entry replaces another: a name listed
 # twice is an error, and so are two targets of which one contains the other. With --config, evict reads one file alone.
@@ -34,11 +34,9 @@ const targetsComment = `
 #              read but never written may look older than it is.
 #   max_size   Delete the least recently used files over this size, such as "5GiB". Without it, there is no limit.
 #   prune_cmd  Run this command instead of deleting files, such as ["brew", "cleanup", "--prune=30"].
+#              It runs only when the cache is over max_size, which it needs.
 #              It cleans the directory that the tool chooses, whatever path says, so name that directory to the tool: as an
-#              argument, or as a variable in prune_env.
-#              "evict run" runs it each time, whatever the size. Only ["go", "clean", "-modcache"] waits until the cache is
-#              over max_size, because it empties the whole cache. "evict doctor --fix" runs any prune_cmd only over max_size.
-#   prune_env  The variables that prune_cmd gets besides those of evict, as they are, such as { GOMODCACHE = "/cache/mod" }.
+#              argument, or as a variable with ["env", "NAME=value", ...]. $ and ~ mean nothing here.
 #   category, note   Text for you.
 #   os         Use the entry only on "linux" or only on "darwin".
 #   disabled   true ignores the entry.
@@ -113,7 +111,6 @@ func newTargetConfig(t paths.Target) TargetConfig {
 		Path:     strings.ReplaceAll(t.Dir, "$", "$$"),
 		MinAge:   formatDuration(t.MinAge),
 		PruneCmd: t.PruneCmd,
-		PruneEnv: t.PruneEnv,
 		Note:     t.Note,
 	}
 	if t.MaxAge > 0 {

@@ -45,14 +45,14 @@ func DefaultTargets() []Target {
 	}
 
 	if env := os.Getenv("GOMODCACHE"); env != "" {
-		add(Target{Name: "go-mod", Dir: env, MaxAge: 60 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"go", "clean", "-modcache"}, PruneEnv: map[string]string{"GOMODCACHE": env}, IsDirOnly: true, Note: "safe to re-download"})
+		add(Target{Name: "go-mod", Dir: env, MaxAge: 60 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"env", "GOMODCACHE=" + env, "go", "clean", "-modcache"}, IsDirOnly: true, Note: "safe to re-download"})
 	} else if home != "" {
 		goPath := os.Getenv("GOPATH")
 		if goPath == "" {
 			goPath = filepath.Join(home, "go")
 		}
 		dir := filepath.Join(goPath, "pkg", "mod")
-		add(Target{Name: "go-mod", Dir: dir, MaxAge: 60 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"go", "clean", "-modcache"}, PruneEnv: map[string]string{"GOMODCACHE": dir}, IsDirOnly: true, Note: "safe to re-download"})
+		add(Target{Name: "go-mod", Dir: dir, MaxAge: 60 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"env", "GOMODCACHE=" + dir, "go", "clean", "-modcache"}, IsDirOnly: true, Note: "safe to re-download"})
 	}
 
 	if env := os.Getenv("ZIG_GLOBAL_CACHE_DIR"); env != "" {

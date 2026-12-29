@@ -8,16 +8,16 @@ import (
 	"github.com/alexrios/evict/paths"
 )
 
-func TestCheckTargetSuggestsACommandWithItsVariables(t *testing.T) {
+func TestCheckTargetSuggestsACommandToPaste(t *testing.T) {
 	target := paths.Target{
 		Name: "go-mod", Dir: "/a b", MaxBytes: 1, IsDirOnly: true,
-		PruneCmd: []string{"go", "clean", "-modcache"}, PruneEnv: map[string]string{"GOMODCACHE": "/a b"},
+		PruneCmd: []string{"env", "GOMODCACHE=/a b", "go", "clean", "-modcache"},
 	}
 	got, ok := CheckTarget(target, cache.ScanResult{Exists: true, TotalBytes: 2}, nil)
 	if want := "run: env 'GOMODCACHE=/a b' go clean -modcache"; !ok || got.Suggestion != want {
 		t.Errorf("suggests %q, want %q", got.Suggestion, want)
 	}
-	if want := []string{"env", "GOMODCACHE=/a b", "go", "clean", "-modcache"}; !slices.Equal(got.FixCmd, want) {
-		t.Errorf("FixCmd is %q, want %q", got.FixCmd, want)
+	if !slices.Equal(got.FixCmd, target.PruneCmd) {
+		t.Errorf("FixCmd is %q, want %q", got.FixCmd, target.PruneCmd)
 	}
 }

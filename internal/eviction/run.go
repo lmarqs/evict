@@ -30,8 +30,7 @@ type Caches interface {
 // Commands runs the native prune commands.
 type Commands interface {
 	Installed(name string) bool
-	// Run starts command with the variables of env over those of evict.
-	Run(command []string, env map[string]string) error
+	Run(command []string) error
 }
 
 // Index remembers the size of each cache between runs.
@@ -58,54 +57,56 @@ type Runner struct {
 type Options struct {
 	DryRun bool
 	MaxAge time.Duration // replaces every target's own, unless zero
-	// Fix is for `evict doctor --fix`. It leaves out a cache that is not over its limit, starts a command that targets
-	// share only once, and makes a command that is not installed an error. An error about the path of a native target
-	// counts whatever its size.
+	// Fix is for `evict doctor --fix`. It leaves out a cache of files that is not over its limit, starts a command that
+	// targets share only once, and makes a command that is not installed an error.
 	Fix bool
 }
 
 // Result says what a run did to one target.
 type Result struct {
 	Target  Target
-	Command []string // the native command that ran, or would run, with its variables
+	Command []string // the native command that ran, or would run
 	Outcome Outcome  // of evicting files; empty for a native target
 	Err     error
 }
 
-// Run goes through targets in order and leaves out those with nothing to do: a missing directory, a native command that
-// is not installed, or one that wipes a cache still under its limit. A dangerous directory gives an error, in a dry run
-// too. One target's failure does not stop the next.
+// Run goes through targets in order and leaves out those with nothing to do: a missing directory, a native target that is
+// not over its limit, or one whose command is not installed. A dangerous directory gives an error, in a dry run too, and
+// so does a native target that cannot be measured. One target's failure does not stop the next.
 func (r Runner) Run(targets []Target, opts Options) []Result {
 	results := []Result{}
 	var started [][]string
 	for _, t := range targets {
 		// A scan takes time, and the check has to come right before the command.
 		due := true
+		var scanErr error
+		if opts.Fix || t.IsNative() {
+			due, scanErr = r.overLimit(t)
+		}
 		if opts.Fix {
-			due = r.overLimit(t)
 			r.Index.Forget(t.Dir) // the entry may hold an older size
 		}
 		if !due && !t.IsNative() {
 			continue
 		}
 		dir, exists, err := r.check(t)
+		if err == nil && exists {
+			err = scanErr
+		}
 		if err != nil {
 			results = append(results, r.finish(Result{Target: t, Err: err}))
 			continue
 		}
-		if !exists {
+		if !exists || !due {
 			continue
 		}
-		if opts.Fix && slices.ContainsFunc(started, func(command []string) bool { return slices.Equal(command, t.Command()) }) {
-			continue
-		}
-		if !due {
+		if opts.Fix && slices.ContainsFunc(started, func(command []string) bool { return slices.Equal(command, t.PruneCmd) }) {
 			continue
 		}
 		run := r.evictFiles
 		if t.IsDirOnly {
 			run = r.runNative
-			started = append(started, t.Command())
+			started = append(started, t.PruneCmd)
 		}
 		if result, ok := run(t, dir, opts); ok {
 			results = append(results, result)
@@ -115,9 +116,9 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 }
 
 // overLimit is false for a cache that is missing or that cannot be measured.
-func (r Runner) overLimit(t Target) bool {
+func (r Runner) overLimit(t Target) (bool, error) {
 	bytes, exists, err := r.Caches.Size(t.Dir)
-	return err == nil && exists && t.OverLimit(bytes)
+	return err == nil && exists && t.OverLimit(bytes), err
 }
 
 // Check returns the error for which Run would start nothing for t.
@@ -216,29 +217,20 @@ func (r Runner) evictFiles(t Target, dir string, opts Options) (Result, bool) {
 	return r.finish(result), true
 }
 
-func (r Runner) runNative(t Target, dir string, opts Options) (Result, bool) {
+func (r Runner) runNative(t Target, _ string, opts Options) (Result, bool) {
 	if len(t.PruneCmd) == 0 {
 		return Result{}, false
-	}
-	if t.wipes() && !opts.Fix { // Run has already measured it for a fix
-		bytes, exists, err := r.Caches.Size(dir)
-		if err != nil {
-			return r.finish(Result{Target: t, Err: asConfigured(err, t.Dir)}), true
-		}
-		if !exists || !t.OverLimit(bytes) {
-			return Result{}, false
-		}
 	}
 	if !opts.Fix && !r.Commands.Installed(t.PruneCmd[0]) {
 		return Result{}, false
 	}
 
-	result := Result{Target: t, Command: t.Command()}
+	result := Result{Target: t, Command: t.PruneCmd}
 	r.Started(result)
 	if opts.DryRun {
 		return result, true
 	}
-	if result.Err = r.Commands.Run(t.PruneCmd, t.PruneEnv); result.Err != nil {
+	if result.Err = r.Commands.Run(t.PruneCmd); result.Err != nil {
 		r.finish(result)
 		r.Index.Forget(t.Dir)
 		return result, true

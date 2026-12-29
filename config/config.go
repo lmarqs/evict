@@ -38,7 +38,6 @@ type TargetConfig struct {
 	MinAge   string   `toml:"min_age,omitempty"`
 	MaxSize  string   `toml:"max_size,omitempty"`
 	PruneCmd []string `toml:"prune_cmd,omitempty"`
-	PruneEnv Env      `toml:"prune_env,omitempty"` // variables for prune_cmd
 	Note     string   `toml:"note,omitempty"`
 	Disabled bool     `toml:"disabled,omitempty"`
 }
@@ -299,7 +298,6 @@ func newTarget(tc TargetConfig) (paths.Target, error) {
 		Category:  tc.Category,
 		MinAge:    eviction.DefaultMinAge,
 		PruneCmd:  tc.PruneCmd,
-		PruneEnv:  tc.PruneEnv,
 		Note:      tc.Note,
 		IsDirOnly: len(tc.PruneCmd) > 0,
 	}
@@ -312,13 +310,7 @@ func newTarget(tc TargetConfig) (paths.Target, error) {
 	if tc.Path == "" {
 		return paths.Target{}, fmt.Errorf("%s missing required field \"path\"; %s", targetEntry(t.Name), initHint)
 	}
-	if tc.PruneEnv != nil && !t.IsDirOnly {
-		return paths.Target{}, fmt.Errorf("%s has prune_env without prune_cmd", targetEntry(t.Name))
-	}
-	err := tc.PruneEnv.check()
-	if err != nil {
-		return fail("prune_env", err)
-	}
+	var err error
 	if t.Dir, err = expandPath(tc.Path); err != nil {
 		return fail("path", err)
 	}
@@ -336,6 +328,9 @@ func newTarget(tc TargetConfig) (paths.Target, error) {
 		if t.MaxBytes, err = parseMaxSize(tc.MaxSize); err != nil {
 			return fail("max_size", err)
 		}
+	}
+	if t.IsNative() && t.MaxBytes <= 0 {
+		return paths.Target{}, fmt.Errorf("%s has prune_cmd without max_size; the command runs only over that size", targetEntry(t.Name))
 	}
 	return t, nil
 }

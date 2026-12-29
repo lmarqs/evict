@@ -225,3 +225,25 @@ prune_cmd = [%q]
 		})
 	}
 }
+
+func TestPrintedCommandsCanBePasted(t *testing.T) {
+	f := newRunFixture(t)
+	path := filepath.Join(f.dir, "quoted.toml")
+	writeFile(t, path, fmt.Sprintf("[[target]]\nname = \"t\"\npath = %q\nmax_size = \"1B\"\nprune_cmd = [\"tidy\", \"$HOME ~\"]\n",
+		filepath.Join(f.dir, "tidy")), 0o644)
+	for _, tc := range []struct {
+		name  string
+		run   func() int
+		code  int
+		wants string
+	}{
+		{"doctor", func() int { return cmdDoctor([]string{"--config", path}) }, 1, "-> run: tidy '$HOME ~'\n"},
+		{"run --dry-run", func() int { return cmdRun([]string{"--dry-run", "--config", path}) }, 0, "would run: tidy '$HOME ~'\n"},
+		{"run", func() int { return cmdRun([]string{"--config", path}) }, 0, "[RUN]  t          tidy '$HOME ~'\n"},
+		{"doctor --fix", func() int { return cmdDoctor([]string{"--fix", "--config", path}) }, 0, "cache:t        tidy '$HOME ~'\n"},
+	} {
+		if code, out := combinedOutput(t, tc.run); code != tc.code || !strings.Contains(out, tc.wants) {
+			t.Errorf("%s: exit %d, want %d and %q: %s", tc.name, code, tc.code, tc.wants, out)
+		}
+	}
+}

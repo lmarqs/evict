@@ -164,8 +164,8 @@ func TestPruneOneNamesTheConfiguredPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := paths.Target{Name: "files", Dir: link, MaxBytes: 1}
-	wiping := paths.Target{Name: "wiping", Dir: link, MaxBytes: 1, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true}
-	for _, target := range []paths.Target{files, wiping} {
+	native := paths.Target{Name: "native", Dir: link, MaxBytes: 1, PruneCmd: []string{"tidy"}, IsDirOnly: true}
+	for _, target := range []paths.Target{files, native} {
 		r, ran := pruneOne(target, false, false)
 		if want := "not a directory: " + link; !ran || r.Err == nil || r.Err.Error() != want {
 			t.Errorf("%s: ran=%v, error %v, want %s", target.Name, ran, r.Err, want)
@@ -261,11 +261,11 @@ func TestPruneOneRefusesHome(t *testing.T) {
 	}
 }
 
-func TestPruneOneKeepsAWipingCacheUnderItsLimit(t *testing.T) {
+func TestPruneOneStartsACommandOnlyOverTheLimit(t *testing.T) {
 	f := newRunFixture(t)
 	target := paths.Target{
-		Name: "mod-under", Dir: filepath.Join(f.dir, "mod-under"),
-		PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true, MaxBytes: 1 << 20,
+		Name: "tidy", Dir: filepath.Join(f.dir, "tidy"),
+		PruneCmd: []string{"tidy"}, IsDirOnly: true, MaxBytes: 1 << 20,
 	}
 	if r, ran := pruneOne(target, false, false); ran {
 		t.Errorf("under its limit: ran %+v, want nothing", r)
@@ -279,7 +279,7 @@ func TestPruneOneKeepsAWipingCacheUnderItsLimit(t *testing.T) {
 func TestPruneOneReportsWhatAFailedCommandPrinted(t *testing.T) {
 	f := newRunFixture(t)
 	writeFile(t, filepath.Join(f.dir, "bin", "locks"), "#!/bin/sh\necho locked >&2\nexit 3\n", 0o755)
-	target := paths.Target{Name: "tidy", Dir: filepath.Join(f.dir, "tidy"), PruneCmd: []string{"locks"}, IsDirOnly: true}
+	target := paths.Target{Name: "tidy", Dir: filepath.Join(f.dir, "tidy"), MaxBytes: 1, PruneCmd: []string{"locks"}, IsDirOnly: true}
 
 	_, stdout, stderr := capture(t, func() int {
 		r, ran := pruneOne(target, false, false)

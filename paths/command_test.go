@@ -27,7 +27,7 @@ func TestDefaultCommandsNameTheirDirectory(t *testing.T) {
 					"uv":     {"uv", "cache", "prune", "--cache-dir", target.Dir},
 					"pnpm":   {"pnpm", "store", "prune", "--store-dir", target.Dir},
 				}[target.Name]
-				if got := target.Command(); !slices.Equal(got, want) {
+				if got := target.PruneCmd; !slices.Equal(got, want) {
 					t.Errorf("%s: got %q, want %q", target.Name, got, want)
 				}
 			}

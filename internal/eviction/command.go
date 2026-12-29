@@ -1,22 +1,6 @@
 package eviction
 
-import (
-	"maps"
-	"slices"
-	"strings"
-)
-
-// Command returns the native command with its variables, the way someone would type it: env NAME=value command.
-func (t Target) Command() []string {
-	if len(t.PruneEnv) == 0 {
-		return t.PruneCmd
-	}
-	command := []string{"env"}
-	for _, name := range slices.Sorted(maps.Keys(t.PruneEnv)) {
-		command = append(command, name+"="+t.PruneEnv[name])
-	}
-	return append(command, t.PruneCmd...)
-}
+import "strings"
 
 // ShellLine joins command into a line that a shell splits into the same words again.
 func ShellLine(command []string) string {

@@ -108,20 +108,22 @@ prune_cmd = ["go", "clean", "-modcache"]
 [[target]]
 name = "tidy"
 path = "DIR/tidy"
-max_size = "1MiB"
+max_size = "10B"
 prune_cmd = ["tidy", "--all"]
 [[target]]
 name = "fail"
 path = "DIR/fail"
-max_size = "1MiB"
+max_size = "10B"
 prune_cmd = ["fail"]
 [[target]]
 name = "no-binary"
 path = "DIR/no-binary"
+max_size = "10B"
 prune_cmd = ["not-installed"]
 [[target]]
 name = "no-dir"
 path = "DIR/no-dir"
+max_size = "10B"
 prune_cmd = ["tidy"]
 [[target]]
 name = "relative"
@@ -396,7 +398,7 @@ func TestRunExitCode(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newRunFixture(t)
 			config := filepath.Join(f.dir, "one.toml")
-			writeFile(t, config, fmt.Sprintf("[[target]]\nname = %q\npath = %q\nprune_cmd = [%q]\n",
+			writeFile(t, config, fmt.Sprintf("[[target]]\nname = %q\npath = %q\nmax_size = \"1B\"\nprune_cmd = [%q]\n",
 				name, filepath.Join(f.dir, name), name), 0o644)
 			if code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) }); code != want {
 				t.Errorf("exit %d, want %d: %s", code, want, out)

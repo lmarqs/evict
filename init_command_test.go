@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alexrios/evict/paths"
@@ -14,9 +15,17 @@ func TestInitWritesAGoCommandForTheListedCache(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not installed")
 	}
-	for name, command := range map[string]func() int{
-		"run":          func() int { return cmdRun(nil) },
-		"doctor --fix": func() int { return cmdDoctor([]string{"--fix"}) },
+	run := func() int { return cmdRun(nil) }
+	fix := func() int { return cmdDoctor([]string{"--fix"}) }
+	const limit = 10 << 30 // what init writes
+	for name, tc := range map[string]struct {
+		command func() int
+		size    int64
+	}{
+		"run, over":           {run, limit + 1},
+		"run, under":          {run, limit},
+		"doctor --fix, over":  {fix, limit + 1},
+		"doctor --fix, under": {fix, limit},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := newHome(t)
@@ -25,7 +34,7 @@ func TestInitWritesAGoCommandForTheListedCache(t *testing.T) {
 			writeFile(t, filepath.Join(home, ".config", "go", "telemetry", "mode"), "off", 0o644)
 			for _, file := range []string{listed, other} {
 				writeFile(t, file, "", 0o644)
-				if err := os.Truncate(file, 11<<30); err != nil { // a hole, over the limit that init writes
+				if err := os.Truncate(file, tc.size); err != nil { // a hole
 					t.Fatal(err)
 				}
 			}
@@ -35,14 +44,15 @@ func TestInitWritesAGoCommandForTheListedCache(t *testing.T) {
 				t.Fatalf("init: exit %d", code)
 			}
 			t.Setenv("GOMODCACHE", filepath.Dir(other))
-			if code, out := combinedOutput(t, command); code != 0 {
-				t.Errorf("exit %d, want 0: %s", code, out)
+			starts := tc.size > limit
+			if code, out := combinedOutput(t, tc.command); code != 0 || strings.Contains(out, "-modcache") != starts {
+				t.Errorf("exit %d, want 0 and a command only over the limit: %s", code, out)
 			}
 			if _, err := os.Stat(other); err != nil {
 				t.Errorf("the cache that is not listed: %v", err)
 			}
-			if _, err := os.Stat(listed); !os.IsNotExist(err) {
-				t.Errorf("the listed cache: stat %v, want it gone", err)
+			if _, err := os.Stat(listed); os.IsNotExist(err) != starts {
+				t.Errorf("the listed cache: stat %v, want it gone only over the limit", err)
 			}
 		})
 	}
@@ -59,8 +69,12 @@ func TestInitWritesUvAndPnpmCommandsForTheListedCache(t *testing.T) {
 	uv := filepath.Join(home, "uv")
 	t.Setenv("UV_CACHE_DIR", uv)
 	pnpm := pnpmStore(t)
-	writeFile(t, filepath.Join(uv, "x"), "x", 0o644)
-	writeFile(t, filepath.Join(pnpm, "x"), "x", 0o644)
+	for _, dir := range []string{uv, pnpm} {
+		writeFile(t, filepath.Join(dir, "x"), "", 0o644)
+		if err := os.Truncate(filepath.Join(dir, "x"), 11<<30); err != nil { // a hole, over the limits that init writes
+			t.Fatal(err)
+		}
+	}
 	if code := cmdInit(nil); code != 0 {
 		t.Fatalf("init: exit %d", code)
 	}

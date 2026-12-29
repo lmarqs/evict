@@ -68,13 +68,15 @@ sudo journalctl -u evict@alice
 The journal has a line for each cache that the service handled:
 
 - `[OK]` with the amount reclaimed, which can be `0 B`, for a cache whose files evict deletes itself.
-- `[RUN]` with the command, for a cache with a `prune_cmd`.
+- `[RUN]` with the command, for a cache with a `prune_cmd` that is over its `max_size`.
 - `[WARN]` with the reason, for a cache that could not be trimmed. The others are still trimmed, but the service fails.
 
 A cache without a line was skipped, and the service succeeds all the same. evict skips a cache whose directory does not
-exist, and one whose `prune_cmd` names a program that it does not find. The service looks for a bare name such as `go`
-only in `/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin` and `/usr/bin`. A login shell often looks in more places, so the
-dry run can list a cache that the service skips. Compare the two lists. A program named by its full path, such as
+exist, one with a `prune_cmd` that is not over its `max_size`, and one whose `prune_cmd` starts with a program that it
+does not find. After `env`, as in `["env", "GOMODCACHE=…", "go", "clean", "-modcache"]`, a program that is not found is a
+failed command instead, with a `[WARN]` line. The service looks for a bare name such as `go` only in `/usr/local/sbin`,
+`/usr/local/bin`, `/usr/sbin` and `/usr/bin`. A login shell often looks in more places, so the dry run can list a cache
+that the service skips or fails on. Compare the two lists. A program named by its full path, such as
 `/home/alice/bin/tidy`, runs from wherever it is.
 
 These messages point to the setup:
