@@ -2,8 +2,6 @@ package config
 
 import (
 	"fmt"
-	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -57,18 +55,14 @@ const checksComment = `
 `
 
 // DefaultTOML returns a configuration file that lists the built-in targets, with their paths in the current environment,
-// and the built-in checks. It returns an error for a path that evict would refuse or that the file cannot hold.
+// and the built-in checks. It returns an error for a path that TOML cannot hold.
 func DefaultTOML() (string, error) {
 	var targets []TargetConfig
 	for _, t := range paths.DefaultTargets() {
-		if err := checkFixedPath(t.Dir); err != nil {
-			return "", fmt.Errorf("target %q path: %w", t.Name, err)
+		if !utf8.ValidString(t.Dir) {
+			return "", fmt.Errorf("target %q path: %q is not valid UTF-8", t.Name, t.Dir)
 		}
 		targets = append(targets, newTargetConfig(t))
-	}
-	entries := File{Targets: targets, Checks: DefaultChecks()}
-	if _, err := (Resolved{}).add(entries, ""); err != nil {
-		return "", err
 	}
 
 	var out strings.Builder
@@ -78,7 +72,7 @@ func DefaultTOML() (string, error) {
 	}{
 		{headerComment, File{Size: "apparent"}},
 		{targetsComment, File{Targets: targets}},
-		{checksComment, File{Checks: entries.Checks}},
+		{checksComment, File{Checks: DefaultChecks()}},
 	} {
 		out.WriteString(part.comment)
 		enc := toml.NewEncoder(&out)
@@ -88,20 +82,6 @@ func DefaultTOML() (string, error) {
 		}
 	}
 	return out.String(), nil
-}
-
-// checkFixedPath refuses a path that means something else elsewhere, or that TOML cannot hold.
-func checkFixedPath(dir string) error {
-	if !filepath.IsAbs(dir) {
-		return fmt.Errorf("%q is not absolute", dir)
-	}
-	if slices.Contains(strings.Split(dir, "/"), "..") {
-		return fmt.Errorf("%q contains \"..\"", dir)
-	}
-	if !utf8.ValidString(dir) {
-		return fmt.Errorf("%q is not valid UTF-8", dir)
-	}
-	return nil
 }
 
 func newTargetConfig(t paths.Target) TargetConfig {

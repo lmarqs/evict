@@ -64,8 +64,7 @@ evict init
 
 Run this once, before any other command: `status`, `run`, `doctor`, `tui` and `daemon run` stop with an error without a [configuration](#configuration). `evict init` lists the common toolchains' caches, also those that do not exist yet, with the paths that your environment gives at that moment (`GOCACHE`, `XDG_CACHE_HOME` and the like). When a cache moves later, change its `path` in the file, and the same path in its [`prune_cmd`](#the-directory-a-prune_cmd-cleans).
 
-`evict init` keeps a file that exists; `--force` replaces it. It writes nothing when a path is not absolute, contains `..` or overlaps another.
-
+`evict init` keeps a file that exists; `--force` replaces it.
 ### Inspect cache sizes
 
 ```sh

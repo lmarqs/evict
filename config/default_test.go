@@ -23,7 +23,7 @@ func TestDefaultTOMLHoldsTheBuiltInTargetsAndChecks(t *testing.T) {
 	setCacheHome(t, "/home/u")
 	for _, dir := range []string{
 		"/c/go-build", `/c/a "quoted" 'name'`, `/c/back\slash\n`, "/c/$HOME", "/c/${HOME}", "/c/${", "/c/$$", "/c/$", "/c/ é#~",
-		"/c/line\nbreak\t", "/c/a..b",
+		"/c/line\nbreak\t", "/c/a..b", "/a/../b", "off", "/home/u", "/home/u/go/pkg/mod/build",
 	} {
 		t.Setenv("GOCACHE", dir)
 		t.Setenv("GOMODCACHE", "/m"+dir)
@@ -69,28 +69,11 @@ func TestDefaultTOMLSpellsOutEachField(t *testing.T) {
 	}
 }
 
-func TestDefaultTOMLRefusesAPath(t *testing.T) {
-	for _, tc := range []struct {
-		env, value string
-		want       []string
-	}{
-		{"GOCACHE", "off", []string{`"go-build"`, `"off"`, "not absolute"}},
-		{"GOCACHE", "~/cache", []string{`"go-build"`, `"~/cache"`, "not absolute"}},
-		{"UV_CACHE_DIR", "/a/../b", []string{`"uv"`, `"/a/../b"`, `".."`}},
-		{"UV_CACHE_DIR", "/a/\xff", []string{`"uv"`, `"/a/\xff"`, "UTF-8"}},
-	} {
-		t.Run(tc.env+"="+tc.value, func(t *testing.T) {
-			setCacheHome(t, "/home/u")
-			t.Setenv(tc.env, tc.value)
-			written, err := DefaultTOML()
-			if err == nil || written != "" {
-				t.Fatalf("got %v and %d bytes, want an error and none", err, len(written))
-			}
-			for _, want := range tc.want {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("error %q, want %s in it", err, want)
-				}
-			}
-		})
+func TestDefaultTOMLCannotHoldInvalidUTF8(t *testing.T) {
+	setCacheHome(t, "/home/u")
+	t.Setenv("UV_CACHE_DIR", "/a/\xff")
+	written, err := DefaultTOML()
+	if want := `target "uv" path: "/a/\xff" is not valid UTF-8`; err == nil || err.Error() != want || written != "" {
+		t.Errorf("got %v and %d bytes, want %s and none", err, len(written), want)
 	}
 }

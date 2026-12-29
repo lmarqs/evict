@@ -74,27 +74,38 @@ func TestInitKeepsAnExistingFile(t *testing.T) {
 	}
 }
 
-func TestInitWritesNothingForABadPath(t *testing.T) {
-	for name, tc := range map[string]struct{ cache, dir string }{
-		"relative": {"go-build", "off"},
-		"dot-dot":  {"go-build", "/a/../b"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			home := newHome(t)
-			dir := strings.ReplaceAll(tc.dir, "HOME", home)
-			t.Setenv("GOCACHE", dir)
-			code, out := combinedOutput(t, func() int { return cmdInit(nil) })
-			if code != 1 || !strings.Contains(out, tc.cache) || !strings.Contains(out, dir) {
-				t.Errorf("exit %d, want 1, %s and %s: %s", code, tc.cache, dir, out)
-			}
-			if left, err := os.ReadDir(home); err != nil || len(left) != 0 {
-				t.Errorf("%v, %v in the home directory, want nothing", left, err)
-			}
+func TestInitWritesTheGivenPaths(t *testing.T) {
+	for _, dir := range []string{"off", "HOME/a/../b", "HOME", "HOME/.npm/go"} {
+		home := newHome(t)
+		dir = strings.ReplaceAll(dir, "HOME", home)
+		t.Setenv("GOCACHE", dir)
+		code, out := combinedOutput(t, func() int { return cmdInit(nil) })
+		if code != 0 {
+			t.Errorf("%s: exit %d, want 0: %s", dir, code, out)
+			continue
+		}
+		if written := readFile(t, config.DefaultPath()); !strings.Contains(written, "name = \"go-build\"\npath = \""+dir+"\"\n") {
+			t.Errorf("no path %s in\n%s", dir, written)
+		}
+		if code, out := combinedOutput(t, func() int { return cmdRun([]string{"--dry-run"}) }); code != 0 {
+			t.Errorf("%s: run --dry-run exits %d, want 0: %s", dir, code, out)
+		}
+	}
+}
 
-			writeFile(t, config.DefaultPath(), "# mine\n", 0o644)
-			if code := cmdInit([]string{"--force"}); code != 1 || readFile(t, config.DefaultPath()) != "# mine\n" {
-				t.Errorf("--force: exit %d, want 1 and the old file", code)
-			}
-		})
+func TestInitWritesNothingForAPathThatTOMLCannotHold(t *testing.T) {
+	home := newHome(t)
+	t.Setenv("GOCACHE", "/a/\xff")
+	code, out := combinedOutput(t, func() int { return cmdInit(nil) })
+	if code != 1 || !strings.Contains(out, `target "go-build" path: "/a/\xff" is not valid UTF-8`) {
+		t.Errorf("exit %d, want 1 and the path: %s", code, out)
+	}
+	if left, err := os.ReadDir(home); err != nil || len(left) != 0 {
+		t.Errorf("%v, %v in the home directory, want nothing", left, err)
+	}
+
+	writeFile(t, config.DefaultPath(), "# mine\n", 0o644)
+	if code := cmdInit([]string{"--force"}); code != 1 || readFile(t, config.DefaultPath()) != "# mine\n" {
+		t.Errorf("--force: exit %d, want 1 and the old file", code)
 	}
 }
