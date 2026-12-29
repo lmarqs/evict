@@ -162,6 +162,7 @@ name = "whisper"
 category = "ml"
 path = "~/.cache/whisper"
 max_age = "60d"
+min_age = "2h"
 max_size = "2GiB"
 
 # Add a macOS cache that a native command trims
@@ -227,7 +228,7 @@ The top-level key `size`, which goes above the first `[[target]]`, says what `ma
 
 ### Files in use
 
-`min_age` in a `[[target]]` keeps the files used most recently: `2h` when it is missing, `"0"` for none. It wins over `max_age`, `--max-age` and `max_size`, so a cache in which every file is that recent stays over its limit, and `evict run` still exits with code `0`. A file that is used or replaced after the scan stays too: `evict` checks each file again right before it deletes it. Only a use in the moment between that check and the deletion goes unnoticed. A target with a `prune_cmd` leaves the choice of files to that command.
+`min_age` in a `[[target]]` keeps the files used in that time, such as `"2h"`, which `evict init` writes. Without the line, or with `"0"`, no file is kept for its recent use. `min_age` wins over `max_age`, `--max-age` and `max_size`, so a cache in which every file is that recent stays over its limit, and `evict run` still exits with code `0`. A file that is used or replaced after the scan stays too: `evict` checks each file again right before it deletes it. Only a use in the moment between that check and the deletion goes unnoticed. A target with a `prune_cmd` leaves the choice of files to that command.
 
 The last use of a file is its last read or write, whichever is later. Linux with `relatime`, the usual mount option, records a read only about once a day, so a file that is read but never written may look older than it is.
 

@@ -82,7 +82,7 @@ func TestParseRefusesRiskyTargets(t *testing.T) {
 
 func TestParseMinAge(t *testing.T) {
 	for line, want := range map[string]time.Duration{
-		"":                2 * time.Hour,
+		"":                0,
 		`min_age = "0"`:   0,
 		`min_age = "30m"`: 30 * time.Minute,
 	} {

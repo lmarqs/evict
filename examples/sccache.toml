@@ -6,6 +6,7 @@ name = "sccache"
 category = "build"
 path = "~/.cache/sccache"
 max_age = "30d"
+min_age = "2h"
 max_size = "10GiB"
 note = "also controlled by SCCACHE_CACHE_SIZE"
 

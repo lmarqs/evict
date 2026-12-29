@@ -126,15 +126,17 @@ func TestDoctorFixReportsAFailedCommand(t *testing.T) {
 }
 
 func TestDoctorFixAcceptsFilesInUse(t *testing.T) {
-	f := newRunFixture(t)
-	config := filepath.Join(f.dir, "in-use.toml")
-	writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"under\"\npath = %q\nmax_size = \"1B\"\n", filepath.Join(f.dir, "under")), 0o644)
-	code, report := doctorFix(t, config)
-	if code != 0 || len(report.Fixes) != 1 || !report.Fixes[0].OK || report.Failed != 0 {
-		t.Errorf("exit %d, %+v, want 0 and one fix", code, report)
-	}
-	if left := f.files(t); !strings.Contains(left, "under/kept") {
-		t.Errorf("the file in use is gone: %s", left)
+	for minAge, kept := range map[string]bool{"min_age = \"2h\"\n": true, "": false} { // the file is an hour old
+		f := newRunFixture(t)
+		config := filepath.Join(f.dir, "in-use.toml")
+		writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"under\"\npath = %q\nmax_size = \"1B\"\n%s", filepath.Join(f.dir, "under"), minAge), 0o644)
+		code, report := doctorFix(t, config)
+		if code != 0 || len(report.Fixes) != 1 || !report.Fixes[0].OK || report.Failed != 0 {
+			t.Errorf("%q: exit %d, %+v, want 0 and one fix", minAge, code, report)
+		}
+		if left := f.files(t); strings.Contains(left, "under/kept") != kept {
+			t.Errorf("%q: want the file kept: %v: %s", minAge, kept, left)
+		}
 	}
 }
 

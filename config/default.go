@@ -27,9 +27,9 @@ const targetsComment = `
 # Each [[target]] is a cache:
 #   path       ~ and $VARIABLE work here. Write $$ for a dollar sign.
 #   max_age    Delete the files that nothing used for this long, such as "30d" or "12h". Without it, age does not matter.
-#   min_age    Keep the files used more recently, whatever max_age, --max-age and max_size say. "0" turns this off, and
-#              without the line it is "2h". Linux with relatime records a read only about once a day, so a file that is
-#              read but never written may look older than it is.
+#   min_age    Keep the files used more recently, whatever max_age, --max-age and max_size say. Without it, none are
+#              kept for that. Linux with relatime records a read only about once a day, so a file that is read but never
+#              written may look older than it is.
 #   max_size   Delete the least recently used files over this size, such as "5GiB". Without it, there is no limit.
 #   prune_cmd  Run this command instead of deleting files, such as ["brew", "cleanup", "--prune=30"].
 #              It runs when the cache is over max_size, or on each run without a max_size.

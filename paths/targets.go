@@ -34,7 +34,7 @@ func DefaultTargets() []Target {
 		if t.Dir == "" {
 			return
 		}
-		t.MinAge = eviction.DefaultMinAge
+		t.MinAge = 2 * time.Hour
 		targets = append(targets, t)
 	}
 

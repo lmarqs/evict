@@ -4,7 +4,7 @@
 # Count the disk space that files take up, which is what a deletion frees.
 size = "allocated"
 
-# Files used in the last two hours stay, even in a cache over its max_size; min_age in a [[target]] changes that time.
+# min_age keeps the files used in that time, even in a cache over its max_size.
 
 # Left out, because evict deletes single files and these break when one is missing: Go modules (~/go/pkg/mod), uv
 # (~/.cache/uv), the pnpm store and npx (~/.npm/_npx).
@@ -15,6 +15,7 @@ name = "go-build"
 category = "go"
 path = "~/.cache/go-build"
 max_size = "20GiB"
+min_age = "2h"
 
 [[target]]
 name = "pip"
@@ -22,6 +23,7 @@ category = "python"
 path = "~/.cache/pip"
 max_size = "5GiB"
 max_age = "30d"
+min_age = "2h"
 
 [[target]]
 name = "npm-cacache"
@@ -29,3 +31,4 @@ category = "node"
 path = "~/.npm/_cacache"
 max_size = "5GiB"
 max_age = "30d"
+min_age = "2h"

@@ -16,7 +16,6 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/alexrios/evict/internal/eviction"
 	"github.com/alexrios/evict/paths"
 )
 
@@ -255,7 +254,6 @@ func newTarget(tc TargetConfig) (paths.Target, error) {
 	t := paths.Target{
 		Name:      strings.TrimSpace(tc.Name),
 		Category:  tc.Category,
-		MinAge:    eviction.DefaultMinAge,
 		PruneCmd:  tc.PruneCmd,
 		Note:      tc.Note,
 		IsDirOnly: len(tc.PruneCmd) > 0,

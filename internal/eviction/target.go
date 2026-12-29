@@ -4,9 +4,6 @@ package eviction
 
 import "time"
 
-// DefaultMinAge is the MinAge of the built-in targets, and of a configured one that sets none.
-const DefaultMinAge = 2 * time.Hour
-
 // Target describes a single cache directory managed by evict.
 type Target struct {
 	Name      string

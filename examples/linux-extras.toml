@@ -6,6 +6,7 @@ category = "ml"
 os = "linux"
 path = "~/.cache/whisper"
 max_age = "60d"
+min_age = "2h"
 max_size = "2GiB"
 
 [[check]]
