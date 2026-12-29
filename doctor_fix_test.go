@@ -83,7 +83,7 @@ func TestDoctorFixStartsACommandOnce(t *testing.T) {
 	files := fixTarget{name: "files", dir: "files", maxSize: "2000B"}
 	native := fixTarget{name: "native", dir: "tidy", maxSize: "1B", command: "count"}
 	shared := fixTarget{name: "shared", dir: "fail", maxSize: "1B", command: "count"}
-	refused := fixTarget{name: "refused", dir: "", maxSize: "1B", command: "count"} // it contains the home directory
+	refused := fixTarget{name: "refused", dir: "home", maxSize: "1B", command: "count"}
 	for name, tc := range map[string]struct {
 		targets []fixTarget
 		fixes   int
@@ -98,6 +98,7 @@ func TestDoctorFixStartsACommandOnce(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newRunFixture(t)
 			starts := countStarts(t, f)
+			writeFile(t, filepath.Join(f.dir, "home", "notes"), "0123456789", 0o644)
 			code, report := doctorFix(t, fixConfig(t, f, "", tc.targets...))
 			if code != min(tc.failed, 1) || len(report.Fixes) != tc.fixes || report.Failed != tc.failed || report.Executed != tc.fixes-tc.failed {
 				t.Errorf("exit %d, %+v, want %d fixes of which %d failed", code, report, tc.fixes, tc.failed)

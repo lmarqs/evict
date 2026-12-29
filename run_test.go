@@ -64,6 +64,7 @@ func newRunFixture(t *testing.T) runFixture {
 		}
 	}
 	writeFile(t, filepath.Join(dir, "not-a-dir"), "x", 0o644)
+	writeFile(t, filepath.Join(dir, "mod-not-a-dir"), "x", 0o644)
 
 	config := `mode = "replace"
 [[target]]
@@ -101,7 +102,7 @@ max_size = "1MiB"
 prune_cmd = ["go", "clean", "-modcache"]
 [[target]]
 name = "mod-broken"
-path = "DIR/not-a-dir"
+path = "DIR/mod-not-a-dir"
 max_size = "1B"
 prune_cmd = ["go", "clean", "-modcache"]
 [[target]]
@@ -120,7 +121,7 @@ path = "DIR/no-binary"
 prune_cmd = ["not-installed"]
 [[target]]
 name = "no-dir"
-path = "DIR/missing"
+path = "DIR/no-dir"
 prune_cmd = ["tidy"]
 [[target]]
 name = "relative"

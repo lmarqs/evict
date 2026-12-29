@@ -113,8 +113,9 @@ func TestDoctorFixStartsNoCommandForABadDirectory(t *testing.T) {
 func TestDoctorFixGoesOnAfterABadDirectory(t *testing.T) {
 	f := newRunFixture(t)
 	starts := countStarts(t, f)
-	good := filepath.Join(f.dir, "tidy")
-	for _, dirs := range [][]string{{f.dir, good}, {good, f.dir}} {
+	home, good := filepath.Join(f.dir, "home"), filepath.Join(f.dir, "tidy")
+	writeFile(t, filepath.Join(home, "notes"), "0123456789", 0o644)
+	for _, dirs := range [][]string{{home, good}, {good, home}} {
 		before := starts()
 		config := nativeConfig(t, f, "1B", "count", dirs...)
 		code, out := combinedOutput(t, func() int { return cmdDoctor([]string{"--fix", "--config", config}) })

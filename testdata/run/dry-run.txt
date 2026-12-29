@@ -5,7 +5,7 @@ exit 1
 [OK]   under      would reclaim 0 B (0 files, 1000 B -> 1000 B)
 [WARN] broken     not a directory: DIR/not-a-dir
 [DRY]  mod-over   would run: go clean -modcache
-[WARN] mod-broken not a directory: DIR/not-a-dir
+[WARN] mod-broken not a directory: DIR/mod-not-a-dir
 [DRY]  tidy       would run: tidy --all
 [DRY]  fail       would run: fail
 [WARN] relative   refused: "relative-dir" is not an absolute path
@@ -22,6 +22,7 @@ files/newest
 files/sub/newer
 files/sub/older
 last-is-fine/new
+mod-not-a-dir
 mod-over/x
 mod-under/x
 no-binary/x
@@ -37,6 +38,7 @@ DIR/missing exists=false bytes=0
 DIR/mod-over exists=true bytes=1000
 DIR/mod-under exists=true bytes=1000
 DIR/no-binary exists=true bytes=1000
+DIR/no-dir exists=false bytes=0
 DIR/not-a-dir exists=true bytes=1
 DIR/tidy exists=true bytes=1000
 DIR/under exists=true bytes=1000
