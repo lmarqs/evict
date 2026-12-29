@@ -63,7 +63,8 @@ func DefaultTOML() (string, error) {
 		}
 		targets = append(targets, newTargetConfig(t))
 	}
-	if _, err := mergeTargets(nil, targets); err != nil {
+	entries := File{Targets: targets, Checks: DefaultChecks()}
+	if _, err := (Resolved{}).add(entries, ""); err != nil {
 		return "", err
 	}
 
@@ -74,7 +75,7 @@ func DefaultTOML() (string, error) {
 	}{
 		{headerComment, File{Size: "apparent"}},
 		{targetsComment, File{Targets: targets}},
-		{checksComment, File{Checks: DefaultChecks()}},
+		{checksComment, File{Checks: entries.Checks}},
 	} {
 		out.WriteString(part.comment)
 		enc := toml.NewEncoder(&out)

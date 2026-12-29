@@ -1,9 +1,10 @@
-// Package config loads optional TOML configuration for evict targets and doctor checks.
+// Package config loads and writes the TOML configuration: the targets and doctor checks that evict works on.
 package config
 
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -22,13 +23,12 @@ import (
 
 // File represents the root TOML configuration structure.
 type File struct {
-	Mode    string         `toml:"mode,omitempty"` // "merge" (default) or "replace"
 	Size    string         `toml:"size,omitempty"` // "apparent" (default) or "allocated"
 	Targets []TargetConfig `toml:"target,omitempty"`
 	Checks  []CheckConfig  `toml:"check,omitempty"`
 }
 
-// TargetConfig declares a custom or overridden cache eviction target.
+// TargetConfig declares a cache eviction target.
 type TargetConfig struct {
 	Name     string   `toml:"name,omitempty"`
 	Category string   `toml:"category,omitempty"`
@@ -55,12 +55,14 @@ type CheckConfig struct {
 	Suggestion string   `toml:"suggestion,omitempty"`
 }
 
-// Resolved holds the merged targets and checks ready for execution.
+// Resolved holds the configured targets and checks ready for execution.
 type Resolved struct {
 	ConfigPath string
 	Targets    []paths.Target
 	Checks     []CheckConfig
 	Allocated  bool // sizes and limits count allocated disk space
+
+	files map[string]string // the file that lists each entry, such as `target "npm"`, for errors
 }
 
 // DefaultPath returns the OS-standard config path (~/.config/evict/config.toml on Linux).
@@ -95,49 +97,29 @@ func DefaultChecks() []CheckConfig {
 	return checks
 }
 
-// Load reads configPath (if explicitly provided) or merges all *.toml files in the
-// default config directory (~/.config/evict/*.toml on Linux), with config.toml loaded
-// first followed by remaining *.toml files in lexical order.
-// If no default config files exist, built-in defaults are returned with no error.
+// Load reads configPath or, when that is empty, adds up the *.toml files of the default config directory
+// (~/.config/evict on Linux): config.toml first, then the others in lexical order. Having no file to read is an error.
 func Load(configPath string) (Resolved, error) {
-	explicit := configPath != ""
-	if !explicit {
-		configPath = DefaultPath()
+	if configPath != "" {
+		return LoadFiles([]string{configPath})
 	}
-
-	res := Resolved{
-		ConfigPath: configPath,
-		Targets:    paths.DefaultTargets(),
-		Checks:     DefaultChecks(),
-	}
+	configPath = DefaultPath()
 	if configPath == "" {
-		return res, nil
+		return Resolved{}, errors.New("no configuration: $HOME is not set, so its place is unknown; pass --config")
 	}
-
-	if explicit {
-		data, err := os.ReadFile(configPath)
-		if err != nil {
-			return Resolved{}, fmt.Errorf("read config %s: %w", configPath, err)
-		}
-		return ParseInto(res, data, configPath)
-	}
-
 	files, err := discoverConfigFiles(filepath.Dir(configPath), filepath.Base(configPath))
 	if err != nil {
 		return Resolved{}, err
 	}
 	if len(files) == 0 {
-		return res, nil
+		return Resolved{}, fmt.Errorf("no configuration at %s; \"evict init\" writes one", configPath)
 	}
 	return LoadFiles(files)
 }
 
-// LoadFiles sequentially parses and merges each TOML file onto built-in defaults.
+// LoadFiles adds up the targets and checks that the TOML files list. A size in a later file wins.
 func LoadFiles(files []string) (Resolved, error) {
-	res := Resolved{
-		Targets: paths.DefaultTargets(),
-		Checks:  DefaultChecks(),
-	}
+	var res Resolved
 	for _, path := range files {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -177,15 +159,13 @@ func discoverConfigFiles(dir, primaryName string) ([]string, error) {
 	return append(primary, extras...), nil
 }
 
-// Parse decodes TOML bytes and merges (or replaces) built-in targets and checks.
+// Parse decodes TOML bytes into the targets and checks that they list.
 func Parse(data []byte, sourcePath string) (Resolved, error) {
-	return ParseInto(Resolved{
-		Targets: paths.DefaultTargets(),
-		Checks:  DefaultChecks(),
-	}, data, sourcePath)
+	return ParseInto(Resolved{}, data, sourcePath)
 }
 
-// ParseInto decodes TOML bytes and merges (or replaces) the provided base state.
+// ParseInto decodes TOML bytes and adds the targets and checks that they list to base. An entry of base that they repeat
+// or overlap is an error.
 func ParseInto(base Resolved, data []byte, sourcePath string) (Resolved, error) {
 	var cfg File
 	md, err := toml.Decode(string(data), &cfg)
@@ -193,207 +173,169 @@ func ParseInto(base Resolved, data []byte, sourcePath string) (Resolved, error) 
 		return Resolved{}, fmt.Errorf("parse %s: %w", sourcePath, err)
 	}
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
-		return Resolved{}, fmt.Errorf("parse %s: unknown config key(s): %v", sourcePath, undecoded)
+		err := fmt.Errorf("parse %s: unknown config key(s): %v", sourcePath, undecoded)
+		if slices.ContainsFunc(undecoded, func(key toml.Key) bool { return key.String() == "mode" }) {
+			err = fmt.Errorf("%w; delete the mode line and list every cache you want trimmed: %s", err, initHint)
+		}
+		return Resolved{}, err
 	}
+	res, err := base.add(cfg, sourcePath)
+	if err != nil {
+		return Resolved{}, fmt.Errorf("parse %s: %w", sourcePath, err)
+	}
+	return res, nil
+}
 
-	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
-	if mode == "" {
-		mode = "merge"
-	}
-	if mode != "merge" && mode != "replace" {
-		return Resolved{}, fmt.Errorf("parse %s: invalid mode %q (expected \"merge\" or \"replace\")", sourcePath, cfg.Mode)
-	}
+// initHint is for a file that relied on the built-in caches.
+const initHint = `"evict init --config FILE" writes a file with all built-in caches and their paths to copy from`
 
-	var baseTargets []paths.Target
-	var baseChecks []CheckConfig
-	var allocated bool
-	if mode == "merge" {
-		baseTargets = base.Targets
-		baseChecks = base.Checks
-		allocated = base.Allocated
+// add returns r with the entries of cfg, which sourcePath holds.
+func (r Resolved) add(cfg File, sourcePath string) (Resolved, error) {
+	out := Resolved{
+		ConfigPath: sourcePath,
+		Targets:    slices.Clone(r.Targets),
+		Checks:     slices.Clone(r.Checks),
+		Allocated:  r.Allocated,
+		files:      map[string]string{},
 	}
+	maps.Copy(out.files, r.files)
+
 	switch strings.ToLower(strings.TrimSpace(cfg.Size)) {
 	case "":
 	case "apparent":
-		allocated = false
+		out.Allocated = false
 	case "allocated":
-		allocated = true
+		out.Allocated = true
 	default:
-		return Resolved{}, fmt.Errorf("parse %s: invalid size %q (expected \"apparent\" or \"allocated\")", sourcePath, cfg.Size)
+		return Resolved{}, fmt.Errorf("invalid size %q (expected \"apparent\" or \"allocated\")", cfg.Size)
 	}
-
-	targets, err := mergeTargets(baseTargets, cfg.Targets)
-	if err != nil {
-		return Resolved{}, fmt.Errorf("parse %s: %w", sourcePath, err)
-	}
-	checks, err := mergeChecks(baseChecks, cfg.Checks)
-	if err != nil {
-		return Resolved{}, fmt.Errorf("parse %s: %w", sourcePath, err)
-	}
-
-	return Resolved{
-		ConfigPath: sourcePath,
-		Targets:    targets,
-		Checks:     checks,
-		Allocated:  allocated,
-	}, nil
-}
-
-func mergeTargets(base []paths.Target, overrides []TargetConfig) ([]paths.Target, error) {
-	out := slices.Clone(base)
-	for _, tc := range overrides {
-		if tc.OS != "" && !strings.EqualFold(tc.OS, runtime.GOOS) {
+	for _, tc := range cfg.Targets {
+		if tc.Disabled || isForOtherOS(tc.OS) {
 			continue
 		}
-		name := strings.TrimSpace(tc.Name)
-		if name == "" {
-			return nil, errors.New("target missing required field \"name\"")
-		}
-		idx := slices.IndexFunc(out, func(t paths.Target) bool { return t.Name == name })
-		if tc.Disabled {
-			if idx >= 0 {
-				out = slices.Delete(out, idx, idx+1)
-			}
-			continue
-		}
-
-		t := paths.Target{Name: name, MinAge: eviction.DefaultMinAge}
-		if idx >= 0 {
-			t = out[idx]
-		}
-		if tc.Category != "" {
-			t.Category = tc.Category
-		}
-		if tc.Path != "" {
-			dir, err := expandPath(tc.Path)
-			if err != nil {
-				return nil, fmt.Errorf("target %q path: %w", name, err)
-			}
-			t.Dir = dir
-		}
-		if tc.MaxAge != "" {
-			d, err := ParseDuration(tc.MaxAge)
-			if err != nil {
-				return nil, fmt.Errorf("target %q max_age: %w", name, err)
-			}
-			t.MaxAge = d
-		}
-		if tc.MinAge != "" {
-			d, err := ParseDuration(tc.MinAge)
-			if err != nil {
-				return nil, fmt.Errorf("target %q min_age: %w", name, err)
-			}
-			t.MinAge = d
-		}
-		if tc.MaxSize != "" {
-			b, err := parseMaxSize(tc.MaxSize)
-			if err != nil {
-				return nil, fmt.Errorf("target %q max_size: %w", name, err)
-			}
-			t.MaxBytes = b
-		}
-		if tc.PruneCmd != nil {
-			if len(tc.PruneCmd) == 0 {
-				t.PruneCmd = nil
-				t.IsDirOnly = false
-			} else {
-				t.PruneCmd = slices.Clone(tc.PruneCmd)
-				t.IsDirOnly = true
-			}
-		}
-		if tc.Note != "" {
-			t.Note = tc.Note
-		}
-		if t.Dir == "" {
-			return nil, fmt.Errorf("target %q missing required field \"path\"", name)
-		}
-
-		if idx >= 0 {
-			out[idx] = t
-		} else {
-			out = append(out, t)
+		if err := out.addTarget(tc, sourcePath); err != nil {
+			return Resolved{}, err
 		}
 	}
-	for i, t := range out {
-		if err := checkOverlap(out[:i], t); err != nil {
-			return nil, err
+	for _, cc := range cfg.Checks {
+		if isForOtherOS(cc.OS) {
+			continue
+		}
+		if err := out.addCheck(cc, sourcePath); err != nil {
+			return Resolved{}, err
 		}
 	}
 	return out, nil
 }
 
-// checkOverlap refuses a target that shares files with an earlier one: trimming the outer directory would delete files
-// of the inner one, also while that is under its own limit.
-func checkOverlap(earlier []paths.Target, t paths.Target) error {
-	for _, e := range earlier {
-		if contains(e.Dir, t.Dir) || contains(t.Dir, e.Dir) {
-			return fmt.Errorf("target %q (%s) overlaps target %q (%s)", t.Name, t.Dir, e.Name, e.Dir)
+func isForOtherOS(name string) bool {
+	return name != "" && !strings.EqualFold(name, runtime.GOOS)
+}
+
+func (r *Resolved) addTarget(tc TargetConfig, sourcePath string) error {
+	t, err := newTarget(tc)
+	if err != nil {
+		return err
+	}
+	entry := targetEntry(t.Name)
+	for _, earlier := range r.Targets {
+		if earlier.Name == t.Name {
+			return r.repeated(entry, sourcePath)
+		}
+		// Trimming the outer directory would delete files of the inner one, also while that is under its own limit.
+		if contains(earlier.Dir, t.Dir) || contains(t.Dir, earlier.Dir) {
+			other := targetEntry(earlier.Name)
+			err := fmt.Errorf("%s (%s) overlaps %s (%s)", entry, t.Dir, other, earlier.Dir)
+			if file := r.files[other]; file != sourcePath && file != "" {
+				err = fmt.Errorf("%w in %s", err, file)
+			}
+			return err
 		}
 	}
+	r.Targets = append(r.Targets, t)
+	r.files[entry] = sourcePath
 	return nil
+}
+
+func (r *Resolved) addCheck(cc CheckConfig, sourcePath string) error {
+	cc.Name = strings.TrimSpace(cc.Name)
+	if cc.Name == "" {
+		return errors.New("check missing required field \"name\"")
+	}
+	entry := fmt.Sprintf("check %q", cc.Name)
+	switch cc.Type {
+	case "journald", "docker", "env", "command":
+	case "":
+		return fmt.Errorf("%s missing required field \"type\"", entry)
+	default:
+		return fmt.Errorf("%s has unsupported type %q", entry, cc.Type)
+	}
+	if slices.ContainsFunc(r.Checks, func(earlier CheckConfig) bool { return earlier.Name == cc.Name }) {
+		return r.repeated(entry, sourcePath)
+	}
+	if cc.Enabled == nil {
+		cc.Enabled = new(true)
+	}
+	r.Checks = append(r.Checks, cc)
+	r.files[entry] = sourcePath
+	return nil
+}
+
+// repeated is the error for an entry of sourcePath whose name is taken.
+func (r *Resolved) repeated(entry, sourcePath string) error {
+	if file := r.files[entry]; file != sourcePath && file != "" {
+		return fmt.Errorf("%s is already in %s", entry, file)
+	}
+	return fmt.Errorf("%s is listed twice", entry)
+}
+
+// targetEntry names a target in errors and in Resolved.files.
+func targetEntry(name string) string { return fmt.Sprintf("target %q", name) }
+
+func newTarget(tc TargetConfig) (paths.Target, error) {
+	t := paths.Target{
+		Name:      strings.TrimSpace(tc.Name),
+		Category:  tc.Category,
+		MinAge:    eviction.DefaultMinAge,
+		PruneCmd:  tc.PruneCmd,
+		Note:      tc.Note,
+		IsDirOnly: len(tc.PruneCmd) > 0,
+	}
+	if t.Name == "" {
+		return paths.Target{}, errors.New("target missing required field \"name\"")
+	}
+	fail := func(field string, err error) (paths.Target, error) {
+		return paths.Target{}, fmt.Errorf("%s %s: %w", targetEntry(t.Name), field, err)
+	}
+	if tc.Path == "" {
+		return paths.Target{}, fmt.Errorf("%s missing required field \"path\"; %s", targetEntry(t.Name), initHint)
+	}
+	var err error
+	if t.Dir, err = expandPath(tc.Path); err != nil {
+		return fail("path", err)
+	}
+	if tc.MaxAge != "" {
+		if t.MaxAge, err = ParseDuration(tc.MaxAge); err != nil {
+			return fail("max_age", err)
+		}
+	}
+	if tc.MinAge != "" {
+		if t.MinAge, err = ParseDuration(tc.MinAge); err != nil {
+			return fail("min_age", err)
+		}
+	}
+	if tc.MaxSize != "" {
+		if t.MaxBytes, err = parseMaxSize(tc.MaxSize); err != nil {
+			return fail("max_size", err)
+		}
+	}
+	return t, nil
 }
 
 // contains reports whether inner is outer or below it, going by the paths alone.
 func contains(outer, inner string) bool {
 	rel, err := filepath.Rel(outer, inner)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
-}
-
-func mergeChecks(base []CheckConfig, overrides []CheckConfig) ([]CheckConfig, error) {
-	out := slices.Clone(base)
-	for _, cc := range overrides {
-		if cc.OS != "" && !strings.EqualFold(cc.OS, runtime.GOOS) {
-			continue
-		}
-		name := strings.TrimSpace(cc.Name)
-		if name == "" {
-			return nil, errors.New("check missing required field \"name\"")
-		}
-		if cc.Type != "" {
-			switch cc.Type {
-			case "journald", "docker", "env", "command":
-			default:
-				return nil, fmt.Errorf("check %q has unsupported type %q", name, cc.Type)
-			}
-		}
-		idx := slices.IndexFunc(out, func(c CheckConfig) bool { return c.Name == name })
-		if idx >= 0 {
-			merged := out[idx]
-			if cc.Type != "" {
-				merged.Type = cc.Type
-			}
-			// Preserve existing Enabled state when omitted in a partial override.
-			if cc.Enabled != nil {
-				merged.Enabled = cc.Enabled
-			}
-			if cc.Var != "" {
-				merged.Var = cc.Var
-			}
-			if len(cc.Cmd) > 0 {
-				merged.Cmd = slices.Clone(cc.Cmd)
-			}
-			if cc.ExpectExit != nil {
-				merged.ExpectExit = cc.ExpectExit
-			}
-			if cc.Message != "" {
-				merged.Message = cc.Message
-			}
-			if cc.Suggestion != "" {
-				merged.Suggestion = cc.Suggestion
-			}
-			out[idx] = merged
-		} else {
-			if cc.Type == "" {
-				return nil, fmt.Errorf("check %q missing required field \"type\"", name)
-			}
-			cc.Name = name
-			if cc.Enabled == nil {
-				cc.Enabled = new(true)
-			}
-			out = append(out, cc)
-		}
-	}
-	return out, nil
 }
 
 // droppedVariable matches what os.Expand removes without a call to its mapping: "${}", and "${" without an end.

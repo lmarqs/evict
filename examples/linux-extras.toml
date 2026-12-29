@@ -1,5 +1,4 @@
 # Example Linux-only targets and checks
-mode = "merge"
 
 [[target]]
 name = "whisper"

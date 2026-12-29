@@ -22,12 +22,9 @@ fail() {
 # Writes the settings, with one target for each directory given.
 configure() {
   local dir
-  {
-    echo 'mode = "replace"'
-    for dir in "$@"; do
-      printf '\n[[target]]\nname = "%s"\npath = "%s"\nmax_size = "1B"\nmin_age = "0"\n' "${dir##*/}" "$dir"
-    done
-  } | sudo tee /etc/evict/config.toml >/dev/null
+  for dir in "$@"; do
+    printf '\n[[target]]\nname = "%s"\npath = "%s"\nmax_size = "1B"\nmin_age = "0"\n' "${dir##*/}" "$dir"
+  done | sudo tee /etc/evict/config.toml >/dev/null
 }
 
 # Fails with message $2 unless the journal of the service's last start has a line that matches $1.

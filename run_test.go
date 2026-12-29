@@ -66,7 +66,7 @@ func newRunFixture(t *testing.T) runFixture {
 	writeFile(t, filepath.Join(dir, "not-a-dir"), "x", 0o644)
 	writeFile(t, filepath.Join(dir, "mod-not-a-dir"), "x", 0o644)
 
-	config := `mode = "replace"
+	config := `
 [[target]]
 name = "files"
 path = "DIR/files"
@@ -290,7 +290,7 @@ func TestRunRefusesHomeThroughALink(t *testing.T) {
 
 	for _, target := range targets {
 		config := filepath.Join(f.dir, "home.toml")
-		writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"home\"\npath = %q\nmax_size = \"1B\"\n", target), 0o644)
+		writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"home\"\npath = %q\nmax_size = \"1B\"\n", target), 0o644)
 		code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
 		if code != 1 || !strings.Contains(out, "refused: ") {
 			t.Errorf("%s: exit %d, want 1 and a refusal: %s", target, code, out)
@@ -317,7 +317,7 @@ func TestRunRefusesDotDotThroughALink(t *testing.T) {
 	}
 
 	config := filepath.Join(f.dir, "dotdot.toml")
-	writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", home+"/link/../"), 0o644)
+	writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", home+"/link/../"), 0o644)
 	code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
 	if code != 1 || !strings.Contains(out, `contains ".."`) {
 		t.Errorf("exit %d, want 1 and a refusal: %s", code, out)
@@ -343,7 +343,7 @@ func TestRunBelowTheTilde(t *testing.T) {
 				t.Fatal(err)
 			}
 			config := filepath.Join(f.dir, "tilde.toml")
-			writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", path), 0o644)
+			writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", path), 0o644)
 
 			code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
 			_, err := os.Stat(file)
@@ -376,7 +376,7 @@ func TestRunWithoutAnAbsoluteHome(t *testing.T) {
 			file := filepath.Join(dir, "notes")
 			writeFile(t, file, "0123456789", 0o644)
 			config := filepath.Join(f.dir, "one.toml")
-			writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", dir), 0o644)
+			writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", dir), 0o644)
 
 			tc.set(t)
 			code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
@@ -396,7 +396,7 @@ func TestRunExitCode(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newRunFixture(t)
 			config := filepath.Join(f.dir, "one.toml")
-			writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = %q\npath = %q\nprune_cmd = [%q]\n",
+			writeFile(t, config, fmt.Sprintf("[[target]]\nname = %q\npath = %q\nprune_cmd = [%q]\n",
 				name, filepath.Join(f.dir, name), name), 0o644)
 			if code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) }); code != want {
 				t.Errorf("exit %d, want %d: %s", code, want, out)
@@ -408,7 +408,7 @@ func TestRunExitCode(t *testing.T) {
 func TestRunWithNothingToDoSucceeds(t *testing.T) {
 	f := newRunFixture(t)
 	config := filepath.Join(f.dir, "one.toml")
-	writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"mod-under\"\npath = %q\nmax_size = \"1MiB\"\nprune_cmd = [\"go\", \"clean\", \"-modcache\"]\n",
+	writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"mod-under\"\npath = %q\nmax_size = \"1MiB\"\nprune_cmd = [\"go\", \"clean\", \"-modcache\"]\n",
 		filepath.Join(f.dir, "mod-under")), 0o644)
 	code, stdout, stderr := capture(t, func() int { return cmdRun([]string{"--dry-run", "--json", "--config", config}) })
 	if code != 0 || !strings.Contains(stdout, `"results":[]`) {

@@ -30,7 +30,7 @@ type fixTarget struct {
 func fixConfig(t *testing.T, f runFixture, top string, targets ...fixTarget) string {
 	t.Helper()
 	var config strings.Builder
-	config.WriteString("mode = \"replace\"\n" + top)
+	config.WriteString("" + top)
 	for _, target := range targets {
 		fmt.Fprintf(&config, "[[target]]\nname = %q\npath = %q\nmin_age = \"0\"\nmax_age = \"30d\"\nmax_size = %q\n",
 			target.name, filepath.Join(f.dir, target.dir), target.maxSize)
@@ -150,7 +150,7 @@ func TestDoctorFixRefusesAFileCache(t *testing.T) {
 func TestDoctorFixAcceptsFilesInUse(t *testing.T) {
 	f := newRunFixture(t)
 	config := filepath.Join(f.dir, "in-use.toml")
-	writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"under\"\npath = %q\nmax_size = \"1B\"\n", filepath.Join(f.dir, "under")), 0o644)
+	writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"under\"\npath = %q\nmax_size = \"1B\"\n", filepath.Join(f.dir, "under")), 0o644)
 	code, report := doctorFix(t, config)
 	if code != 0 || len(report.Fixes) != 1 || !report.Fixes[0].OK || report.Failed != 0 {
 		t.Errorf("exit %d, %+v, want 0 and one fix", code, report)

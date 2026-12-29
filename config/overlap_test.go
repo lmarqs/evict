@@ -7,7 +7,7 @@ import (
 )
 
 func parseTwo(a, b string) error {
-	_, err := Parse(fmt.Appendf(nil, "mode = \"replace\"\n[[target]]\nname = \"one\"\n%s\n[[target]]\nname = \"two\"\n%s\n", a, b), "test.toml")
+	_, err := Parse(fmt.Appendf(nil, "[[target]]\nname = \"one\"\n%s\n[[target]]\nname = \"two\"\n%s\n", a, b), "test.toml")
 	return err
 }
 

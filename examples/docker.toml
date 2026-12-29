@@ -1,14 +1,7 @@
-# Copy into ~/.config/evict/config.toml (Linux) or
-# ~/Library/Application Support/evict/config.toml (macOS)
-mode = "merge"
+# Copy into ~/.config/evict/docker.toml (Linux) or
+# ~/Library/Application Support/evict/docker.toml (macOS), beside the config.toml of evict init, which has the check of
+# the BuildKit GC policy
 
-# Built-in check for /etc/docker/daemon.json BuildKit GC policy
-[[check]]
-name = "docker"
-type = "docker"
-enabled = true
-
-# Optional: verify that the Docker daemon is reachable
 [[check]]
 name = "docker-daemon"
 type = "command"

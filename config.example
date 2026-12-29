@@ -1,6 +1,5 @@
 # Settings for the systemd service, installed as /etc/evict/config.toml; docs/service.md has the steps.
 # Only the caches listed here are trimmed.
-mode = "replace"
 
 # Count the disk space that files take up, which is what a deletion frees.
 size = "allocated"

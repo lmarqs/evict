@@ -42,7 +42,7 @@ func badDirs(t *testing.T, f runFixture) map[string]string {
 func nativeConfig(t *testing.T, f runFixture, maxSize, command string, dirs ...string) string {
 	t.Helper()
 	var config strings.Builder
-	config.WriteString("mode = \"replace\"\n")
+	config.WriteString("")
 	for i, dir := range dirs {
 		fmt.Fprintf(&config, "[[target]]\nname = \"t%d\"\npath = %q\nmax_size = %q\nprune_cmd = [%q]\n", i, dir, maxSize, command)
 	}
@@ -154,7 +154,7 @@ func TestMissingDirectoriesAreSkipped(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := filepath.Join(f.dir, "files.toml")
-	writeFile(t, files, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"t0\"\npath = %q\nmax_size = \"1B\"\n", dangling), 0o644)
+	writeFile(t, files, fmt.Sprintf("[[target]]\nname = \"t0\"\npath = %q\nmax_size = \"1B\"\n", dangling), 0o644)
 	for name, config := range map[string]string{
 		"native, missing":    nativeConfig(t, f, "1B", "count", missing),
 		"files, broken link": files,
@@ -202,7 +202,7 @@ func TestDoctorFixChecksAPathRightBeforeItsCommand(t *testing.T) {
 				"#!/bin/sh\necho swap >> %s\n/bin/mv %s %s.old\n/bin/ln -s %s %s\n",
 				swaps, dir, dir, filepath.Join(f.dir, "home"), dir), 0o755)
 			config := filepath.Join(f.dir, "swap.toml")
-			writeFile(t, config, fmt.Sprintf(`mode = "replace"
+			writeFile(t, config, fmt.Sprintf(`
 [[target]]
 name = "t0"
 path = %q

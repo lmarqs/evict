@@ -187,7 +187,7 @@ func TestRunCountsAllocatedDiskSpace(t *testing.T) {
 	}
 
 	config := filepath.Join(f.dir, "holes.toml")
-	target := "mode = \"replace\"\n[[target]]\nname = \"holes\"\npath = \"" + dir + "\"\nmax_size = \"512KiB\"\n"
+	target := "[[target]]\nname = \"holes\"\npath = \"" + dir + "\"\nmax_size = \"512KiB\"\n"
 	for _, tc := range []struct {
 		size    string
 		kept    bool

@@ -31,7 +31,7 @@ func TestDefaultTOMLHoldsTheBuiltInTargetsAndChecks(t *testing.T) {
 			t.Errorf("%q: %v", dir, err)
 			continue
 		}
-		res, err := Parse([]byte("mode = \"replace\"\n"+written), "test.toml")
+		res, err := Parse([]byte(written), "test.toml")
 		if err != nil {
 			t.Errorf("%q: %v in\n%s", dir, err, written)
 			continue
