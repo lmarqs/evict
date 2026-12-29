@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/alexrios/evict/internal/eviction"
 )
 
 const (
@@ -105,9 +107,16 @@ func walkLinux(dirs []string, collectFiles, uring bool) ([]ScanResult, []error) 
 
 	for i, dir := range dirs {
 		results[i] = ScanResult{Dir: dir}
-		exists, err := CheckDir(dir)
-		if err != nil || !exists {
-			rootErrs[i] = err
+		info, err := os.Stat(dir)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			rootErrs[i] = fmt.Errorf("stat %s: %w", dir, err)
+			continue
+		}
+		if !info.IsDir() {
+			rootErrs[i] = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
 			continue
 		}
 		walkRoot := filepath.Clean(dir)

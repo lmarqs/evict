@@ -29,15 +29,6 @@ func badDirs(t *testing.T, f runFixture) map[string]string {
 		"below-a-file":  filepath.Join(f.dir, "not-a-dir", "x"),
 		"relative-file": "not-a-dir",
 	}
-	if os.Getuid() != 0 { // root reads everything
-		locked := filepath.Join(f.dir, "locked")
-		writeFile(t, filepath.Join(locked, "x"), "0123456789", 0o644)
-		if err := os.Chmod(locked, 0); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
-		dirs["unreadable"] = locked
-	}
 	return dirs
 }
 

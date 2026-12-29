@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -31,7 +32,16 @@ func (diskCaches) Resolve(dir string) (string, bool, error) {
 	return real, err == nil, err
 }
 
-func (diskCaches) Check(dir string) (bool, error) { return cache.CheckDir(dir) }
+func (diskCaches) Check(dir string) (bool, error) {
+	info, err := os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err == nil && !info.IsDir() {
+		err = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
+	}
+	return err == nil, err
+}
 
 func (diskCaches) Same(a, b string) (bool, error) {
 	infoA, errA := os.Stat(a)
