@@ -23,6 +23,14 @@ type diskCaches struct {
 	allocated bool // count allocated disk space
 }
 
+func (diskCaches) Resolve(dir string) (string, bool, error) {
+	real, err := filepath.EvalSymlinks(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	return real, err == nil, err
+}
+
 func (diskCaches) Exists(dir string) bool {
 	_, err := os.Stat(dir)
 	return err == nil

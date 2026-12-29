@@ -11,6 +11,8 @@ import (
 
 // Caches reaches the cache directories.
 type Caches interface {
+	// Resolve returns the path of dir without symbolic links. A missing directory is exists=false, without an error.
+	Resolve(dir string) (real string, exists bool, err error)
 	Exists(dir string) bool
 	// Same reports whether a and b lead to the same directory, whatever their spelling and links. A missing one is the
 	// same as none; any other failure to look at them is an error.
@@ -67,52 +69,61 @@ type Result struct {
 func (r Runner) Run(targets []Target, opts Options) []Result {
 	results := []Result{}
 	for _, t := range targets {
-		if err := r.refuse(t.Dir); err != nil {
-			results = append(results, r.finish(Result{Target: t, Err: err}))
+		dir, exists, err := r.resolve(t.Dir)
+		if err != nil {
+			results = append(results, r.finish(Result{Target: t, Err: fmt.Errorf("refused: %w", err)}))
+			continue
+		}
+		if !exists {
 			continue
 		}
 		run := r.evictFiles
 		if t.IsDirOnly {
 			run = r.runNative
 		}
-		if result, ok := run(t, opts); ok {
+		if result, ok := run(t, dir, opts); ok {
 			results = append(results, result)
 		}
 	}
 	return results
 }
 
-// refuse returns an error for a directory in which a deletion would reach beyond a cache, or when it cannot tell.
-func (r Runner) refuse(dir string) error {
+// resolve returns the real path of a directory, the only one to use after the check: a link in dir may change at any
+// time. It returns an error where a deletion would reach beyond a cache, or when it cannot tell.
+func (r Runner) resolve(dir string) (real string, exists bool, err error) {
 	if len(r.Protected) == 0 {
-		return errors.New("refused: the home directory is unknown")
+		return "", false, errors.New("the home directory is unknown")
 	}
 	if slices.ContainsFunc(r.Protected, func(home string) bool { return !path.IsAbs(home) }) {
-		return errors.New("refused: $HOME is not an absolute path")
+		return "", false, errors.New("$HOME is not an absolute path")
 	}
 	if !path.IsAbs(dir) {
-		return fmt.Errorf("refused: %q is not an absolute path", dir)
+		return "", false, fmt.Errorf("%q is not an absolute path", dir)
 	}
 	if hasDotDot(dir) {
-		return fmt.Errorf("refused: %q contains \"..\"", dir)
+		return "", false, fmt.Errorf("%q contains \"..\"", dir)
 	}
-	if root, err := r.Caches.Same(path.Clean(dir), "/"); err != nil {
-		return fmt.Errorf("refused: %w", err)
+	real, exists, err = r.Caches.Resolve(dir)
+	if err != nil || !exists {
+		return "", false, err
+	}
+	if root, err := r.Caches.Same(real, "/"); err != nil {
+		return "", false, err
 	} else if root {
-		return fmt.Errorf("refused: %q is the root directory", dir)
+		return "", false, fmt.Errorf("%q is the root directory", dir)
 	}
 	for _, home := range r.Protected {
 		for at := path.Clean(home); at != "/"; at = path.Dir(at) {
-			same, err := r.Caches.Same(path.Clean(dir), at)
+			same, err := r.Caches.Same(real, at)
 			if err != nil {
-				return fmt.Errorf("refused: %w", err)
+				return "", false, err
 			}
 			if same {
-				return fmt.Errorf("refused: %q is or contains the home directory %s", dir, home)
+				return "", false, fmt.Errorf("%q is or contains the home directory %s", dir, home)
 			}
 		}
 	}
-	return nil
+	return real, true, nil
 }
 
 // hasDotDot finds the element that path.Clean and the kernel resolve differently after a symbolic link.
@@ -130,13 +141,13 @@ func hasDotDot(dir string) bool {
 	return false
 }
 
-func (r Runner) evictFiles(t Target, opts Options) (Result, bool) {
+func (r Runner) evictFiles(t Target, dir string, opts Options) (Result, bool) {
 	limits := Limits{MaxAge: cmp.Or(opts.MaxAge, t.MaxAge), MinAge: t.MinAge, MaxBytes: t.MaxBytes}
-	outcome, err := r.Caches.Evict(path.Clean(t.Dir), limits, opts.DryRun)
+	outcome, err := r.Caches.Evict(dir, limits, opts.DryRun)
 	if err == nil && !outcome.Exists {
 		return Result{}, false
 	}
-	result := Result{Target: t, Outcome: outcome, Err: err}
+	result := Result{Target: t, Outcome: outcome, Err: asConfigured(err, t.Dir)}
 	if err != nil {
 		r.finish(result)
 		if !opts.DryRun {
@@ -150,20 +161,20 @@ func (r Runner) evictFiles(t Target, opts Options) (Result, bool) {
 	return r.finish(result), true
 }
 
-func (r Runner) runNative(t Target, opts Options) (Result, bool) {
+func (r Runner) runNative(t Target, dir string, opts Options) (Result, bool) {
 	if len(t.PruneCmd) == 0 {
 		return Result{}, false
 	}
 	if t.wipes() {
-		bytes, exists, err := r.Caches.Size(path.Clean(t.Dir))
+		bytes, exists, err := r.Caches.Size(dir)
 		if err != nil {
-			return r.finish(Result{Target: t, Err: err}), true
+			return r.finish(Result{Target: t, Err: asConfigured(err, t.Dir)}), true
 		}
 		if !exists || t.MaxBytes <= 0 || bytes <= t.MaxBytes {
 			return Result{}, false
 		}
 	}
-	if !r.Caches.Exists(path.Clean(t.Dir)) || !r.Commands.Installed(t.PruneCmd[0]) {
+	if !r.Caches.Exists(dir) || !r.Commands.Installed(t.PruneCmd[0]) {
 		return Result{}, false
 	}
 
@@ -179,6 +190,14 @@ func (r Runner) runNative(t Target, opts Options) (Result, bool) {
 	}
 	r.Index.Forget(t.Dir)
 	return r.finish(result), true
+}
+
+// asConfigured makes an error about a whole directory name dir, not the real path that Caches got.
+func asConfigured(err error, dir string) error {
+	if errors.Is(err, ErrNotDirectory) {
+		return fmt.Errorf("%w: %s", ErrNotDirectory, dir)
+	}
+	return err
 }
 
 func (r Runner) finish(result Result) Result {

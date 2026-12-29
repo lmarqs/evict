@@ -79,6 +79,100 @@ func TestSame(t *testing.T) {
 	}
 }
 
+func TestResolve(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir()) // on macOS it lies behind a link
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, file := filepath.Join(dir, "real"), filepath.Join(dir, "file")
+	if err := os.MkdirAll(filepath.Join(real, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, file, "x", 0o644)
+	for name, to := range map[string]string{"link": "real", "second": "link", "dangling": "missing", "loop": "loop"} {
+		if err := os.Symlink(to, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for name, want := range map[string]string{
+		"real": real, "link": real, "link/": real, "second/./sub/": filepath.Join(real, "sub"),
+		"missing": "", "dangling": "", "missing/below": "",
+	} {
+		got, exists, err := diskCaches{}.Resolve(dir + "/" + name)
+		if got != want || exists != (want != "") || err != nil {
+			t.Errorf("%s: got %q, %v, %v, want %q", name, got, exists, err, want)
+		}
+	}
+	for _, name := range []string{"loop", "file/below"} {
+		if got, exists, err := (diskCaches{}).Resolve(dir + "/" + name); err == nil || exists {
+			t.Errorf("%s: got %q, %v, %v, want an error", name, got, exists, err)
+		}
+	}
+}
+
+// switchedCaches points a link elsewhere after the check, right before the walk.
+type switchedCaches struct {
+	diskCaches
+	link, to string
+}
+
+func (c switchedCaches) Evict(dir string, limits eviction.Limits, dryRun bool) (eviction.Outcome, error) {
+	if err := os.Remove(c.link); err != nil {
+		return eviction.Outcome{}, err
+	}
+	if err := os.Symlink(c.to, c.link); err != nil {
+		return eviction.Outcome{}, err
+	}
+	return c.diskCaches.Evict(dir, limits, dryRun)
+}
+
+func TestRunStaysInTheDirectoryItChecked(t *testing.T) {
+	f := newRunFixture(t)
+	home, real, link := filepath.Join(f.dir, "home"), filepath.Join(f.dir, "real"), filepath.Join(f.dir, "link")
+	notes, cached := filepath.Join(home, "notes"), filepath.Join(real, "cached")
+	writeFile(t, notes, "0123456789", 0o644)
+	writeFile(t, cached, "0123456789", 0o644)
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+
+	ignore := func(eviction.Result) {}
+	results := eviction.Runner{
+		Caches: switchedCaches{link: link, to: home}, Commands: processes{}, Index: sizeIndex{},
+		Protected: protectedDirs(), Started: ignore, Finished: ignore,
+	}.Run([]paths.Target{{Name: "x", Dir: link, MaxBytes: 1}}, eviction.Options{})
+
+	if len(results) != 1 || results[0].Err != nil || results[0].Target.Dir != link || results[0].Outcome.RemovedFiles != 1 {
+		t.Errorf("got %+v, want one file removed for %s", results, link)
+	}
+	if _, err := os.Stat(notes); err != nil {
+		t.Errorf("the home directory lost a file: %v", err)
+	}
+	if _, err := os.Stat(cached); !os.IsNotExist(err) {
+		t.Errorf("stat %v, want the cached file gone", err)
+	}
+	if got := indexed(t); !strings.HasPrefix(got, link+" ") {
+		t.Errorf("index %q, want an entry for %s", got, link)
+	}
+}
+
+func TestPruneOneNamesTheConfiguredPath(t *testing.T) {
+	f := newRunFixture(t)
+	link := filepath.Join(f.dir, "link")
+	if err := os.Symlink(filepath.Join(f.dir, "not-a-dir"), link); err != nil {
+		t.Fatal(err)
+	}
+	files := paths.Target{Name: "files", Dir: link, MaxBytes: 1}
+	wiping := paths.Target{Name: "wiping", Dir: link, MaxBytes: 1, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true}
+	for _, target := range []paths.Target{files, wiping} {
+		r, ran := pruneOne(target, false, false)
+		if want := "not a directory: " + link; !ran || r.Err == nil || r.Err.Error() != want {
+			t.Errorf("%s: ran=%v, error %v, want %s", target.Name, ran, r.Err, want)
+		}
+	}
+}
+
 func TestRunCountsAllocatedDiskSpace(t *testing.T) {
 	f := newRunFixture(t)
 	dir := filepath.Join(f.dir, "holes")

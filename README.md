@@ -216,6 +216,8 @@ The last use of a file is its last read or write, whichever is later. Linux with
 
 They refuse every target when they cannot tell where home is: `$HOME` is not an absolute path, or it is unset or empty and the account has no home. They also refuse a target when they cannot look at its path or at a home directory, for example for lack of permission. A path that does not exist is skipped, not refused.
 
+The links in a path are followed once, before this check. `evict` then stays in the directory that it checked, even when a link is changed during the run.
+
 A refused target makes `evict run` exit with code `1`, also with `--dry-run`; the other targets still run.
 
 Any other directory is accepted, `~/Documents` included, so check each `path` with `evict run --dry-run` first. A target with a `prune_cmd` works on the directory its tool is configured with, whatever `path` says. The check belongs to the two commands: a Go program that calls `cache.Prune` does not get it.

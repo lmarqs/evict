@@ -96,7 +96,7 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 			continue
 		}
 		if !info.IsDir() {
-			rootErrs[i] = fmt.Errorf("not a directory: %s", dir)
+			rootErrs[i] = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
 			continue
 		}
 		results[i].Exists = true
@@ -262,7 +262,7 @@ func scanPortable(dir string) (ScanResult, error) {
 		return ScanResult{}, fmt.Errorf("stat %s: %w", dir, err)
 	}
 	if !info.IsDir() {
-		return ScanResult{}, fmt.Errorf("not a directory: %s", dir)
+		return ScanResult{}, fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
 	}
 
 	// filepath.WalkDir uses Lstat on the root, so it stops immediately when dir itself

@@ -3,6 +3,7 @@ package eviction
 import (
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -11,10 +12,13 @@ import (
 
 // fakes stands in for the disk, the native commands and the index, and logs what each is asked to change.
 type fakes struct {
-	sizes     map[string]int64 // the directories that exist
-	broken    string           // the directory that cannot be read
+	sizes     map[string]int64  // the directories that exist
+	links     map[string]string // where the links lead
+	broken    string            // the directory that cannot be read
+	vanishes  string            // the directory that is gone once it was resolved
 	installed []string
 	fails     string // the native command that fails
+	checked   []string
 	log       []string
 }
 
@@ -24,18 +28,24 @@ func (f *fakes) logf(format string, args ...any) { f.log = append(f.log, fmt.Spr
 
 func (f *fakes) Exists(dir string) bool { _, ok := f.sizes[dir]; return ok }
 
-// Same knows one link, /link, which leads to /home/u, and one directory that cannot be read, /locked.
+// Resolve cannot look at /locked, and neither can Same.
+func (f *fakes) Resolve(dir string) (string, bool, error) {
+	if dir == "/locked" {
+		return "", false, errBroken
+	}
+	dir = path.Clean(dir)
+	if to, ok := f.links[dir]; ok {
+		dir = to
+	}
+	return dir, f.Exists(dir) || dir == f.vanishes, nil
+}
+
 func (f *fakes) Same(a, b string) (bool, error) {
+	f.checked = append(f.checked, a)
 	if a == "/locked" || b == "/locked" {
 		return false, errBroken
 	}
-	follow := func(dir string) string {
-		if dir == "/link" {
-			return "/home/u"
-		}
-		return dir
-	}
-	return follow(a) == follow(b), nil
+	return a == b, nil
 }
 
 func (f *fakes) Size(dir string) (int64, bool, error) {
@@ -89,7 +99,7 @@ func TestRun(t *testing.T) {
 		"files":                {target: files, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
 		"files, dry":           {target: files, opts: Options{DryRun: true}, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=true", "finished"}, results: 1},
 		"files, other age":     {target: files, opts: Options{MaxAge: time.Minute}, log: []string{"evict /c age=1m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
-		"files, missing":       {target: files, size: -1, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=false"}},
+		"files, missing":       {target: files, size: -1},
 		"files, broken":        {target: files, broken: true, log: []string{"finished", "forget /c"}, results: 1, err: errBroken},
 		"native":               {target: native, log: []string{"started", "run uv cache prune", "forget /c", "finished"}, results: 1},
 		"native, dry":          {target: native, opts: Options{DryRun: true}, log: []string{"started"}, results: 1},
@@ -138,7 +148,11 @@ func TestRun(t *testing.T) {
 func TestRunRefuses(t *testing.T) {
 	home := []string{"/home/u"}
 	run := func(dir string, protected []string, native bool, opts Options) (*fakes, []Result) {
-		f := &fakes{sizes: map[string]int64{dir: 100}, installed: []string{"uv"}}
+		f := &fakes{
+			sizes:     map[string]int64{path.Clean(dir): 100, "/home/u": 100},
+			links:     map[string]string{"/link": "/home/u"},
+			installed: []string{"uv"},
+		}
 		target := Target{Name: "t", Dir: dir, MaxBytes: 10}
 		if native {
 			target.PruneCmd, target.IsDirOnly = []string{"uv", "cache", "prune"}, true
@@ -191,23 +205,27 @@ func TestRunRefuses(t *testing.T) {
 	}
 }
 
-// The walk must get the very string that was checked, and the index the one from the configuration, as status does.
+// The walk must get the very path that was checked, and the index the one from the configuration, as status does.
 func TestRunHandsOnTheCheckedPath(t *testing.T) {
-	const dir = "/var//cache/./x/"
+	const dir = "/var//cache/./link/"
 	for name, tc := range map[string]struct {
 		target Target
 		log    []string
 	}{
 		"files": {
 			target: Target{Dir: dir},
-			log:    []string{"evict /var/cache/x age=0s min=0s bytes=0 dry=false", "record " + dir + " 5"},
+			log:    []string{"evict /disk/x age=0s min=0s bytes=0 dry=false", "record " + dir + " 5"},
 		},
 		"native": {
 			target: Target{Dir: dir, MaxBytes: 10, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true},
 			log:    []string{"run go clean -modcache", "forget " + dir},
 		},
 	} {
-		f := &fakes{sizes: map[string]int64{"/var/cache/x": 100}, installed: []string{"go"}}
+		f := &fakes{
+			sizes:     map[string]int64{"/disk/x": 100},
+			links:     map[string]string{"/var/cache/link": "/disk/x"},
+			installed: []string{"go"},
+		}
 		results := Runner{
 			Caches: f, Commands: f, Index: f, Protected: []string{"/home/u"},
 			Started: func(Result) {}, Finished: func(Result) {},
@@ -215,14 +233,35 @@ func TestRunHandsOnTheCheckedPath(t *testing.T) {
 		if !slices.Equal(f.log, tc.log) {
 			t.Errorf("%s: did %q, want %q", name, f.log, tc.log)
 		}
+		if checked := slices.Compact(f.checked); !slices.Equal(checked, []string{"/disk/x"}) {
+			t.Errorf("%s: checked %q, want only /disk/x", name, checked)
+		}
 		if len(results) != 1 || results[0].Target.Dir != dir {
 			t.Errorf("%s: got %+v, want one result for %s", name, results, dir)
 		}
 	}
 }
 
+func TestRunSkipsADirectoryThatVanishes(t *testing.T) {
+	for name, target := range map[string]Target{
+		"files":  {Dir: "/c", MaxBytes: 10},
+		"native": {Dir: "/c", PruneCmd: []string{"uv", "cache", "prune"}, IsDirOnly: true},
+		"wiping": {Dir: "/c", MaxBytes: 10, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true},
+	} {
+		f := &fakes{vanishes: "/c", installed: []string{"uv", "go"}}
+		results := Runner{
+			Caches: f, Commands: f, Index: f, Protected: []string{"/home/u"},
+			Started: func(Result) { f.logf("started") }, Finished: func(Result) { f.logf("finished") },
+		}.Run([]Target{target}, Options{})
+		f.log = slices.DeleteFunc(f.log, func(line string) bool { return strings.HasPrefix(line, "evict ") })
+		if len(results) != 0 || len(f.log) != 0 {
+			t.Errorf("%s: got %+v and did %q, want nothing", name, results, f.log)
+		}
+	}
+}
+
 func TestRunGoesOnAfterAFailure(t *testing.T) {
-	f := &fakes{sizes: map[string]int64{"/ok": 1}, broken: "/bad"}
+	f := &fakes{sizes: map[string]int64{"/ok": 1, "/bad": 1}, broken: "/bad"}
 	results := Runner{
 		Caches: f, Commands: f, Index: f, Protected: []string{"/home/u"},
 		Started: func(Result) {}, Finished: func(Result) {},
