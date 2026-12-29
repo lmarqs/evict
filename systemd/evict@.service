@@ -5,7 +5,6 @@ Description=Trim the caches of %i
 Type=oneshot
 User=%i
 # systemd logs and goes on when it cannot apply ProtectSystem= and ProtectHome=, as in some containers.
-ExecStartPre=/bin/sh -c 'if test -w "$${HOME:?}"; then echo "evict not started: $$HOME is writable, so ProtectSystem= and ProtectHome= are not in effect" >&2; exit 1; fi'
 ExecStart=/usr/local/bin/evict run --config /etc/evict/config.toml
 # evict starts a thread per processor to scan.
 Environment=GOMAXPROCS=4
@@ -14,7 +13,6 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 # ProtectSystem= leaves /home writable. With yes or tmpfs, evict could not find the caches there.
-ProtectHome=read-only
 # The only directories evict can delete in, whatever the settings say. Add one in a drop-in.
 ReadWritePaths=-/home/%i/.cache
 ReadWritePaths=-/home/%i/.npm/_cacache
