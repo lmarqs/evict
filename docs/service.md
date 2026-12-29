@@ -1,16 +1,20 @@
 ---
-description: How to install, try and extend the systemd service that trims a user's caches every hour.
+description: How to install, try, extend and remove the systemd service that trims a user's caches every hour.
 audience: Administrators of a Linux machine. Know systemd units and drop-ins; have not read evict's code.
 ---
 
 # Trimming caches every hour with systemd
 
-`evict@USER.timer` starts `evict@USER.service` within 5 minutes after each hour, and once after downtime in which it
-missed a start; it does not start a second run while one is going. The service runs `evict run` as that user with the
-settings in `/etc/evict/config.toml`. On disk it can write only in the user's `~/.cache` and `~/.npm/_cacache`, and in a
-private `/tmp` and `/var/tmp`, so a mistake in the settings cannot delete anything else.
+`evict@USER.timer` starts `evict@USER.service` once an hour, at a random moment in about the first six minutes, and once
+after downtime in which it missed a start; it does not start a second run while one is going. The service runs
+`evict run` as that user with the settings in `/etc/evict/config.toml`.
 
-This page covers installing the service, trying it and letting it trim another directory. The
+On disk the service can write only in the user's `~/.cache` and `~/.npm/_cacache`, and in a private `/tmp` and
+`/var/tmp`, so a mistake in the settings cannot delete any other file. When `~/.cache` or `~/.npm/_cacache` is a link,
+the service can write in the directory it leads to. A link further down is not followed that way: what it leads to stays
+read-only.
+
+This page covers installing the service, trying it, letting it trim another directory and removing it. The
 [README](../README.md#extending-with-toml) describes the settings themselves.
 
 ## Install the files as root
@@ -36,7 +40,10 @@ To upgrade, repeat all of them except the one that copies `config.example`, whic
 | Size index | `~/.cache/evict/index.json` | the user |
 
 Keep the settings writable only by root: they can name programs, which the service runs as each user it is enabled for.
-The size index holds the last known size of each cache; `evict status` writes it again when it is missing.
+
+The size index holds the cache sizes that `evict status` and `evict doctor` last measured, for their `--cached` option.
+With `size = "allocated"`, as in `config.example`, a run of the service removes the entries of the caches it trims, and
+the next `evict status` measures them again. Nothing is lost when the file is deleted.
 
 Run by hand without `--config`, `evict` still reads the user's own `~/.config/evict/`.
 
@@ -56,18 +63,29 @@ sudo systemctl start evict@alice
 sudo journalctl -u evict@alice
 ```
 
-The service fails when any cache could not be trimmed; the journal names that cache, and the others are still trimmed.
-These messages in the journal point to the setup:
+The journal has a line for each cache that the service handled:
+
+- `[OK]` with the amount reclaimed, which can be `0 B`, for a cache whose files evict deletes itself.
+- `[RUN]` with the command, for a cache with a `prune_cmd`.
+- `[WARN]` with the reason, for a cache that could not be trimmed. The others are still trimmed, but the service fails.
+
+A cache without a line was skipped, and the service succeeds all the same. evict skips a cache whose directory does not
+exist, and one whose `prune_cmd` is not installed in `/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin` or `/usr/bin`,
+where the service looks for programs. A login shell often looks in more places, so the dry run can list a cache that the
+service skips. Compare the two lists.
+
+These messages point to the setup:
 
 - `evict: parse /etc/evict/config.toml: …`: the settings have a mistake, such as a `max_size` without a unit, and no
   cache was trimmed.
 - `refused: …`: evict does not delete in that directory, for example because its path contains `..`, or because evict
   cannot look at it or at the user's home. The [README](../README.md#refused-directories) lists the reasons.
 - `read-only file system`: the settings name a directory that the service cannot write in. The next section allows one.
-- `evict not started: … is writable`: systemd did not make the user's home read-only, so evict would have run
-  unconfined; nothing was trimmed. In some containers systemd cannot do it: run the service on the host or in a virtual
-  machine. Elsewhere, look with `systemctl cat evict@alice` for a drop-in that changes `ProtectHome=` or
-  `ProtectSystem=`, or that lists the whole home in `ReadWritePaths=`.
+- `evict not started: … is not mounted read-only`: the check before each run did not find the user's home mounted
+  read-only, so evict could have run unconfined; nothing was trimmed. In some containers systemd cannot mount it so: run
+  the service on the host or in a virtual machine. Elsewhere, check that the home exists and that `findmnt` is
+  installed, and look with `systemctl cat evict@alice` for a drop-in that changes `ProtectHome=` or `ProtectSystem=`,
+  or that lists the whole home in `ReadWritePaths=`.
 
 When the result is right, enable the timer:
 
@@ -111,9 +129,27 @@ The settings need no change, because `~` in them is the home of the user the ser
 
 ## Keep `ProtectHome=read-only`
 
-The two stricter values of `ProtectHome=` stop the trimming, because evict has to see the caches, and the home, which it
-refuses to delete:
+The stricter values `yes` and `tmpfs` hide the homes in `/home`, `/root` and `/run/user`, so nothing in them is trimmed.
+For a home in `/home` the service then fails with `evict not started`; for `/root` it can succeed all the same. A home
+elsewhere is not affected by `ProtectHome=`: `ProtectSystem=strict` makes it read-only.
 
-- `yes` makes the home unreadable. evict refuses every cache, and the service fails.
-- `tmpfs` puts an empty directory in place of `/home`. evict skips a cache that does not exist, so the service succeeds
-  and trims nothing there.
+## Remove the service
+
+Disable the timer of each user it is enabled for, and delete the time of its last run, which systemd keeps:
+
+```sh
+ls /etc/systemd/system/timers.target.wants/ | grep '^evict@'
+sudo systemctl disable --now evict@alice.timer
+sudo systemctl clean --what=state evict@alice.timer
+```
+
+Then remove the units with their drop-ins, and the program:
+
+```sh
+sudo rm -r /etc/systemd/system/evict@*
+sudo systemctl daemon-reload
+sudo rm /usr/local/bin/evict
+```
+
+Remove the settings with `sudo rm -r /etc/evict` if nobody uses them for runs of their own. Each user can delete the
+size index in `~/.cache/evict`.
