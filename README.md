@@ -226,7 +226,7 @@ Any other directory is accepted, `~/Documents` included, so check each `path` wi
 
 ### Linux (`systemd`)
 
-[docs/service.md](docs/service.md) installs a system service and timer that trim a user's caches every hour. On disk the service can delete only in that user's `~/.cache` and `~/.npm/_cacache`, or where these lead when they are links, and in a `/tmp` of its own.
+[docs/service.md](docs/service.md) installs a system service and timer that trim a user's caches every hour. On disk the service can delete only in that user's `~/.cache` and `~/.npm/_cacache`, or where these lead when they are links, and in a `/tmp` and `/var/tmp` of its own.
 
 ### macOS (`launchd`)
 
