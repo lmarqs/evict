@@ -26,6 +26,7 @@ func TestDefaultTOMLHoldsTheBuiltInTargetsAndChecks(t *testing.T) {
 		"/c/line\nbreak\t", "/c/a..b",
 	} {
 		t.Setenv("GOCACHE", dir)
+		t.Setenv("GOMODCACHE", "/m"+dir)
 		written, err := DefaultTOML()
 		if err != nil {
 			t.Errorf("%q: %v", dir, err)
@@ -57,7 +58,7 @@ func TestDefaultTOMLSpellsOutEachField(t *testing.T) {
 	for _, want := range []string{
 		"\nsize = \"apparent\"\n",
 		"\n[[target]]\nname = \"npm\"\npath = \"/home/u/.npm\"\nmax_age = \"30d\"\nmin_age = \"2h\"\nmax_size = \"3GiB\"\n",
-		"\nprune_cmd = [\"go\", \"clean\", \"-modcache\"]\nnote = \"safe to re-download\"\n",
+		"\nprune_cmd = [\"go\", \"clean\", \"-modcache\"]\nprune_env = { GOMODCACHE = \"/home/u/go/pkg/mod\" }\nnote = \"safe to re-download\"\n",
 		"\n[[check]]\nname = \"docker\"\ntype = \"docker\"\nenabled = true\n",
 	} {
 		if !strings.Contains(written, want) {

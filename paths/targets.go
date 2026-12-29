@@ -45,13 +45,14 @@ func DefaultTargets() []Target {
 	}
 
 	if env := os.Getenv("GOMODCACHE"); env != "" {
-		add(Target{Name: "go-mod", Dir: env, MaxAge: 60 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true, Note: "safe to re-download"})
+		add(Target{Name: "go-mod", Dir: env, MaxAge: 60 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"go", "clean", "-modcache"}, PruneEnv: map[string]string{"GOMODCACHE": env}, IsDirOnly: true, Note: "safe to re-download"})
 	} else if home != "" {
 		goPath := os.Getenv("GOPATH")
 		if goPath == "" {
 			goPath = filepath.Join(home, "go")
 		}
-		add(Target{Name: "go-mod", Dir: filepath.Join(goPath, "pkg", "mod"), MaxAge: 60 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true, Note: "safe to re-download"})
+		dir := filepath.Join(goPath, "pkg", "mod")
+		add(Target{Name: "go-mod", Dir: dir, MaxAge: 60 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"go", "clean", "-modcache"}, PruneEnv: map[string]string{"GOMODCACHE": dir}, IsDirOnly: true, Note: "safe to re-download"})
 	}
 
 	if env := os.Getenv("ZIG_GLOBAL_CACHE_DIR"); env != "" {
@@ -61,9 +62,9 @@ func DefaultTargets() []Target {
 	}
 
 	if env := os.Getenv("UV_CACHE_DIR"); env != "" {
-		add(Target{Name: "uv", Dir: env, MaxAge: 30 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"uv", "cache", "prune"}, IsDirOnly: true})
+		add(Target{Name: "uv", Dir: env, MaxAge: 30 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"uv", "cache", "prune", "--cache-dir", env}, IsDirOnly: true})
 	} else if dir := xdgCacheDir(home, cacheRoot, "uv"); dir != "" {
-		add(Target{Name: "uv", Dir: dir, MaxAge: 30 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"uv", "cache", "prune"}, IsDirOnly: true})
+		add(Target{Name: "uv", Dir: dir, MaxAge: 30 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"uv", "cache", "prune", "--cache-dir", dir}, IsDirOnly: true})
 	}
 
 	if cacheRoot != "" {
@@ -72,7 +73,7 @@ func DefaultTargets() []Target {
 
 	if home != "" {
 		pnpmStore := pnpmStoreDir(home)
-		add(Target{Name: "pnpm", Dir: pnpmStore, MaxAge: 30 * day, MaxBytes: 5 * GiB, PruneCmd: []string{"pnpm", "store", "prune"}, IsDirOnly: true})
+		add(Target{Name: "pnpm", Dir: pnpmStore, MaxAge: 30 * day, MaxBytes: 5 * GiB, PruneCmd: []string{"pnpm", "store", "prune", "--store-dir", pnpmStore}, IsDirOnly: true})
 		add(Target{Name: "npm", Dir: filepath.Join(home, ".npm"), MaxAge: 30 * day, MaxBytes: 3 * GiB})
 	}
 
