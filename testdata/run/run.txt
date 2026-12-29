@@ -12,6 +12,8 @@ tidy --all
 note
 [RUN]  fail       fail
 [WARN] fail       exit status 3
+[RUN]  no-binary  not-installed
+[WARN] no-binary  exec: "not-installed": executable file not found in $PATH
 [OK]   last       reclaimed 0 B (0 files, 1000 B -> 1000 B)
 
 Reclaimed 2.9 KiB across file-evicted caches.
@@ -35,6 +37,5 @@ DIR/files exists=true bytes=2000
 DIR/last-is-fine exists=true bytes=1000
 DIR/missing exists=false bytes=0
 DIR/mod-under exists=true bytes=1000
-DIR/no-binary exists=true bytes=1000
 DIR/no-dir exists=false bytes=0
 DIR/under exists=true bytes=1000

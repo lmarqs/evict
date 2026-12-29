@@ -168,7 +168,7 @@ func describe(t paths.Target, r eviction.Result, ran, dryRun bool) string {
 	reclaimed := fmt.Sprintf("%s (%d files)", doctor.FormatBytes(r.Outcome.ReclaimedBytes), r.Outcome.RemovedFiles)
 	switch {
 	case !ran:
-		return fmt.Sprintf("%s: nothing to do (missing, under its limit, or its command is not installed).", t.Name)
+		return fmt.Sprintf("%s: nothing to do (missing or under its limit).", t.Name)
 	case r.Err != nil && t.IsDirOnly:
 		return fmt.Sprintf("%s failed: %v", t.Name, r.Err)
 	case r.Err != nil:

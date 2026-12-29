@@ -2,7 +2,6 @@ package eviction
 
 import (
 	"cmp"
-	"slices"
 	"time"
 )
 
@@ -16,7 +15,6 @@ type Caches interface {
 
 // Commands runs the native prune commands.
 type Commands interface {
-	Installed(name string) bool
 	Run(command []string) error
 }
 
@@ -41,8 +39,7 @@ type Runner struct {
 type Options struct {
 	DryRun bool
 	MaxAge time.Duration // replaces every target's own, unless zero
-	// Fix is for `evict doctor --fix`. It leaves out a cache of files that is not over its limit, starts a command that
-	// targets share only once, and makes a command that is not installed an error.
+	// Fix is for `evict doctor --fix`. It leaves out every cache that is not over its limit.
 	Fix bool
 }
 
@@ -54,12 +51,11 @@ type Result struct {
 	Err     error
 }
 
-// Run goes through targets in order and leaves out those with nothing to do: a missing directory, a native target that is
-// not over its limit, or one whose command is not installed. A directory that cannot be measured gives an error, in a dry
-// run too. One target's failure does not stop the next.
+// Run goes through targets in order and leaves out those with nothing to do: a missing directory, or a native target that
+// is not over its limit. It measures a cache right before its turn, because the command of an earlier one may have trimmed
+// it. A directory that cannot be measured gives an error, in a dry run too. One target's failure does not stop the next.
 func (r Runner) Run(targets []Target, opts Options) []Result {
 	results := []Result{}
-	var started [][]string
 	for _, t := range targets {
 		due := true
 		var err error
@@ -76,13 +72,9 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 		if !due {
 			continue
 		}
-		if opts.Fix && slices.ContainsFunc(started, func(command []string) bool { return slices.Equal(command, t.PruneCmd) }) {
-			continue
-		}
 		run := r.evictFiles
 		if t.IsDirOnly {
 			run = r.runNative
-			started = append(started, t.PruneCmd)
 		}
 		if result, ok := run(t, opts); ok {
 			results = append(results, result)
@@ -126,10 +118,6 @@ func (r Runner) runNative(t Target, opts Options) (Result, bool) {
 	if len(t.PruneCmd) == 0 {
 		return Result{}, false
 	}
-	if !opts.Fix && !r.Commands.Installed(t.PruneCmd[0]) {
-		return Result{}, false
-	}
-
 	result := Result{Target: t, Command: t.PruneCmd}
 	r.Started(result)
 	if opts.DryRun {

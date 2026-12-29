@@ -8,6 +8,7 @@ exit 1
 [WARN] mod-broken not a directory: DIR/mod-not-a-dir
 [DRY]  tidy       would run: tidy --all
 [DRY]  fail       would run: fail
+[DRY]  no-binary  would run: not-installed
 [OK]   last       would reclaim 0 B (0 files, 1000 B -> 1000 B)
 
 Would reclaim 2.9 KiB across file-evicted caches.

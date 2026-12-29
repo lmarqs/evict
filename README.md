@@ -101,7 +101,7 @@ evict doctor --fix
 evict doctor --json
 ```
 
-`evict doctor --fix` trims only the caches over their `max_size` and reports pass/fail for each: with the cache's `prune_cmd` (such as `uv cache prune` or `pnpm store prune`), or file by file as `evict run` does. It starts a command that several caches share only once. A command that is not installed is a failed fix. A cache that stays over its limit because its files are [in use](#files-in-use) is not. A cache that `evict` [cannot measure](#which-directory-a-path-names) is a failed fix, too. `--fix` does not run the `[[check]]` entries.
+`evict doctor --fix` trims only the caches over their `max_size` and reports pass/fail for each: with the cache's `prune_cmd` (such as `uv cache prune` or `pnpm store prune`), or file by file as `evict run` does. It measures each cache right before its turn, so one that an earlier command has trimmed is left alone. A command that fails or is not installed, and a cache that `evict` [cannot measure](#which-directory-a-path-names), are failed fixes. A cache that stays over its limit because its files are [in use](#files-in-use) is not. `--fix` does not run the `[[check]]` entries.
 
 `evict doctor` exits with code `1` when one or more warnings are found, making it easy to wire into scripts or periodic checks.
 
@@ -217,7 +217,7 @@ The words of `prune_cmd` are used as written: `~` and `$HOME` mean nothing there
 
 With a `max_size`, `evict run`, `x` in the TUI and `evict doctor --fix` run a `prune_cmd` when its cache is over that size. Without one, or with `max_size = "0"`, each `evict run` and each `x` runs it, and `evict doctor --fix` does not. `max_age` and `--max-age` have no effect on it.
 
-It does not run when `path` does not exist, or when `evict` [cannot measure](#which-directory-a-path-names) the cache. `evict run` and the TUI also skip a command whose first word is not installed. That word is `env` in the example above, so a missing `go` is a failed command there.
+It does not run when `path` does not exist, or when `evict` [cannot measure](#which-directory-a-path-names) the cache. A command that fails or is not installed makes `evict run` exit with code `1`; the other targets still run.
 
 ### What a size counts
 

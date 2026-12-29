@@ -39,11 +39,6 @@ type processes struct {
 	stdout, stderr io.Writer
 }
 
-func (processes) Installed(name string) bool {
-	_, err := exec.LookPath(name)
-	return err == nil
-}
-
 func (p processes) Run(command []string) error {
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Stdout = p.stdout

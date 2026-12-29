@@ -64,7 +64,7 @@ func TestDescribe(t *testing.T) {
 		dryRun bool
 		want   string
 	}{
-		{uv, eviction.Result{}, false, false, "uv: nothing to do (missing, under its limit, or its command is not installed)."},
+		{uv, eviction.Result{}, false, false, "uv: nothing to do (missing or under its limit)."},
 		{uv, command, true, true, "uv (dry-run): would run `uv cache prune`"},
 		{uv, command, true, false, "uv: ran `uv cache prune`"},
 		{uv, eviction.Result{Target: uv, Command: uv.PruneCmd, Err: errors.New("locked")}, true, false, "uv failed: locked"},

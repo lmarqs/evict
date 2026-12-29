@@ -10,11 +10,10 @@ import (
 
 // fakes stands in for the disk, the native commands and the index, and logs what each is asked to change.
 type fakes struct {
-	sizes     map[string]int64 // the directories that exist
-	broken    string           // the directory that cannot be read
-	installed []string
-	fails     string // the native command that fails
-	log       []string
+	sizes  map[string]int64 // the directories that exist
+	broken string           // the directory that cannot be read
+	fails  string           // the native command that fails
+	log    []string
 }
 
 var errBroken = errors.New("broken")
@@ -38,8 +37,6 @@ func (f *fakes) Evict(dir string, limits Limits, dryRun bool) (Outcome, error) {
 	return Outcome{Exists: ok, AfterBytes: 5}, nil
 }
 
-func (f *fakes) Installed(name string) bool { return slices.Contains(f.installed, name) }
-
 func (f *fakes) Run(command []string) error {
 	f.logf("run %s", ShellLine(command))
 	if command[0] == f.fails {
@@ -62,7 +59,6 @@ func TestRun(t *testing.T) {
 		opts    Options
 		size    int64 // of /c; negative when it is missing
 		broken  bool
-		missing bool // the native command is not installed
 		fails   bool
 		log     []string
 		results int
@@ -82,22 +78,17 @@ func TestRun(t *testing.T) {
 		"native, no limit, missing": {target: unlimited, size: -1},
 		"native, no limit, broken":  {target: unlimited, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
 		"native, missing":           {target: native, size: -1},
-		"native, no binary":         {target: native, size: 11, missing: true},
 		"native, fails":             {target: native, size: 11, fails: true, log: []string{"started", "run uv cache prune", "finished", "forget /c"}, results: 1, err: errBroken},
 		"native, broken":            {target: native, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
 		"native, broken, dry":       {target: native, opts: Options{DryRun: true}, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
-		"native, broken, no binary": {target: native, broken: true, missing: true, log: []string{"finished"}, results: 1, err: errBroken},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := &fakes{sizes: map[string]int64{"/c": tc.size}, installed: []string{"uv"}}
+			f := &fakes{sizes: map[string]int64{"/c": tc.size}}
 			if tc.size < 0 {
 				delete(f.sizes, "/c")
 			}
 			if tc.broken {
 				f.broken = "/c"
-			}
-			if tc.missing {
-				f.installed = nil
 			}
 			if tc.fails {
 				f.fails = tc.target.PruneCmd[0]
@@ -137,8 +128,8 @@ func TestRunFix(t *testing.T) {
 	uv := []string{"uv", "cache", "prune"}
 	files := func(dir string) Target { return Target{Dir: dir, MaxBytes: 10} }
 	native := func(dir string) Target { return Target{Dir: dir, MaxBytes: 10, PruneCmd: uv, IsDirOnly: true} }
-	missingBinary := native("/over")
-	missingBinary.PruneCmd = []string{"absent"}
+	failing := native("/over")
+	failing.PruneCmd = []string{"absent"}
 	unlimited := native("/over")
 	unlimited.MaxBytes = 0
 	evicts, starts := "evict /over age=0s min=0s bytes=10 dry=false", "run uv cache prune"
@@ -156,16 +147,15 @@ func TestRunFix(t *testing.T) {
 		"native, no limit":     {[]Target{unlimited}, []string{"forget /over"}, nil},
 		"native, missing":      {[]Target{native("/missing")}, []string{"forget /missing"}, nil},
 		"native, broken":       {[]Target{native("/broken")}, []string{"forget /broken"}, []bool{true}},
-		"native, no binary":    {[]Target{missingBinary}, []string{"forget /over", "run absent", "forget /over"}, []bool{true}},
-		"shared":               {[]Target{native("/over"), native("/over2")}, []string{"forget /over", starts, "forget /over", "forget /over2"}, []bool{false}},
+		"shared":               {[]Target{native("/over"), native("/over2")}, []string{"forget /over", starts, "forget /over", "forget /over2", starts, "forget /over2"}, []bool{false, false}},
+		"native, fails":        {[]Target{failing}, []string{"forget /over", "run absent", "forget /over"}, []bool{true}},
 		"shared, under first":  {[]Target{native("/at"), native("/over")}, []string{"forget /at", "forget /over", starts, "forget /over"}, []bool{false}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakes{
-				sizes:     map[string]int64{"/over": 11, "/over2": 11, "/at": 10, "/broken": 11},
-				broken:    "/broken",
-				installed: []string{"uv"},
-				fails:     "absent",
+				sizes:  map[string]int64{"/over": 11, "/over2": 11, "/at": 10, "/broken": 11},
+				broken: "/broken",
+				fails:  "absent",
 			}
 			results := Runner{
 				Caches: f, Commands: f, Index: f,

@@ -79,29 +79,31 @@ func TestDoctorFixLeavesACacheUnderItsLimit(t *testing.T) {
 	}
 }
 
-func TestDoctorFixStartsACommandOnce(t *testing.T) {
+func TestDoctorFixStartsTheCommandOfEachCacheOverItsLimit(t *testing.T) {
 	files := fixTarget{name: "files", dir: "files", maxSize: "2000B"}
 	native := fixTarget{name: "native", dir: "tidy", maxSize: "1B", command: "count"}
 	shared := fixTarget{name: "shared", dir: "fail", maxSize: "1B", command: "count"}
+	empties := fixTarget{name: "empties", dir: "tidy", maxSize: "1B", command: "empty"}
 	for name, tc := range map[string]struct {
-		targets []fixTarget
-		fixes   int
-		failed  int
+		targets       []fixTarget
+		fixes, starts int
 	}{
-		"after a file cache":  {[]fixTarget{files, native}, 2, 0},
-		"before a file cache": {[]fixTarget{native, files}, 2, 0},
-		"shared":              {[]fixTarget{native, shared}, 1, 0},
+		"after a file cache":           {[]fixTarget{files, native}, 2, 1},
+		"before a file cache":          {[]fixTarget{native, files}, 2, 1},
+		"shared":                       {[]fixTarget{native, shared}, 2, 2},
+		"trimmed by an earlier one":    {[]fixTarget{empties, native}, 1, 0},
+		"trimmed by its own, repeated": {[]fixTarget{empties, empties}, 1, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newRunFixture(t)
 			starts := countStarts(t, f)
-			writeFile(t, filepath.Join(f.dir, "home", "notes"), "0123456789", 0o644)
+			writeFile(t, filepath.Join(f.dir, "bin", "empty"), "#!/bin/sh\n: > "+filepath.Join(f.dir, "tidy", "x")+"\n", 0o755)
 			code, report := doctorFix(t, fixConfig(t, f, "", tc.targets...))
-			if code != min(tc.failed, 1) || len(report.Fixes) != tc.fixes || report.Failed != tc.failed || report.Executed != tc.fixes-tc.failed {
-				t.Errorf("exit %d, %+v, want %d fixes of which %d failed", code, report, tc.fixes, tc.failed)
+			if code != 0 || len(report.Fixes) != tc.fixes || report.Failed != 0 || report.Executed != tc.fixes {
+				t.Errorf("exit %d, %+v, want 0 and %d fixes", code, report, tc.fixes)
 			}
-			if n := starts(); n != 1 {
-				t.Errorf("the command started %d times, want once", n)
+			if n := starts(); n != tc.starts {
+				t.Errorf("the command started %d times, want %d", n, tc.starts)
 			}
 		})
 	}

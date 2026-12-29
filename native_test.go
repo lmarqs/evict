@@ -79,6 +79,20 @@ func TestACommandWithoutAMaxSizeRunsEachTime(t *testing.T) {
 	}
 }
 
+func TestACommandThatIsNotInstalledFails(t *testing.T) {
+	f := newRunFixture(t)
+	dir := filepath.Join(f.dir, "tidy")
+	config := nativeConfig(t, f, "1B", "not-installed", dir)
+	code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
+	if code != 1 || !strings.Contains(out, "[WARN] t0         exec: \"not-installed\": executable file not found") {
+		t.Errorf("run: exit %d, want 1 and the failure: %s", code, out)
+	}
+	target := paths.Target{Name: "t0", Dir: dir, MaxBytes: 1, PruneCmd: []string{"not-installed"}, IsDirOnly: true}
+	if r, ran := screenPrune(false)(target, false); !ran || r.Err == nil || !strings.Contains(r.Err.Error(), "executable file not found") {
+		t.Errorf("x: ran=%v, error %v, want the failure", ran, r.Err)
+	}
+}
+
 func TestMissingDirectoriesAreSkipped(t *testing.T) {
 	f := newRunFixture(t)
 	starts := countStarts(t, f)
