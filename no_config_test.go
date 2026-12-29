@@ -52,10 +52,8 @@ func TestCommandsRefuseAConfiguration(t *testing.T) {
 		config string
 		want   []string
 	}{
-		"overlap":   {"[[target]]\nname = \"one\"\npath = \"HOME/a\"\n[[target]]\nname = \"two\"\npath = \"~/a/b\"\n", []string{`"one"`, `"two"`, "overlaps"}},
-		"duplicate": {"[[target]]\nname = \"one\"\npath = \"/a\"\n[[target]]\nname = \"one\"\npath = \"/b\"\n", []string{`"one"`, "twice"}},
-		"mode":      {"mode = \"merge\"\n[[target]]\nname = \"go-build\"\nmax_size = \"5GiB\"\n", []string{"[mode]", "evict init"}},
-		"no path":   {"[[target]]\nname = \"go-build\"\nmax_size = \"5GiB\"\n", []string{`"go-build"`, `"path"`, "evict init"}},
+		"mode":    {"mode = \"merge\"\n[[target]]\nname = \"go-build\"\nmax_size = \"5GiB\"\n", []string{"[mode]", "evict init"}},
+		"no path": {"[[target]]\nname = \"go-build\"\nmax_size = \"5GiB\"\n", []string{`"go-build"`, `"path"`, "evict init"}},
 	} {
 		for command, run := range needConfig {
 			home := newHome(t)

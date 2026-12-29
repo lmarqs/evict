@@ -4,7 +4,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -61,8 +60,6 @@ type Resolved struct {
 	Targets    []paths.Target
 	Checks     []CheckConfig
 	Allocated  bool // sizes and limits count allocated disk space
-
-	files map[string]string // the file that lists each entry, such as `target "npm"`, for errors
 }
 
 // DefaultPath returns the OS-standard config path (~/.config/evict/config.toml on Linux).
@@ -164,8 +161,7 @@ func Parse(data []byte, sourcePath string) (Resolved, error) {
 	return ParseInto(Resolved{}, data, sourcePath)
 }
 
-// ParseInto decodes TOML bytes and adds the targets and checks that they list to base. An entry of base that they repeat
-// or overlap is an error.
+// ParseInto decodes TOML bytes and adds the targets and checks that they list to base.
 func ParseInto(base Resolved, data []byte, sourcePath string) (Resolved, error) {
 	var cfg File
 	md, err := toml.Decode(string(data), &cfg)
@@ -196,9 +192,7 @@ func (r Resolved) add(cfg File, sourcePath string) (Resolved, error) {
 		Targets:    slices.Clone(r.Targets),
 		Checks:     slices.Clone(r.Checks),
 		Allocated:  r.Allocated,
-		files:      map[string]string{},
 	}
-	maps.Copy(out.files, r.files)
 
 	switch strings.ToLower(strings.TrimSpace(cfg.Size)) {
 	case "":
@@ -213,15 +207,17 @@ func (r Resolved) add(cfg File, sourcePath string) (Resolved, error) {
 		if tc.Disabled || isForOtherOS(tc.OS) {
 			continue
 		}
-		if err := out.addTarget(tc, sourcePath); err != nil {
+		t, err := newTarget(tc)
+		if err != nil {
 			return Resolved{}, err
 		}
+		out.Targets = append(out.Targets, t)
 	}
 	for _, cc := range cfg.Checks {
 		if isForOtherOS(cc.OS) {
 			continue
 		}
-		if err := out.addCheck(cc, sourcePath); err != nil {
+		if err := out.addCheck(cc); err != nil {
 			return Resolved{}, err
 		}
 	}
@@ -232,32 +228,7 @@ func isForOtherOS(name string) bool {
 	return name != "" && !strings.EqualFold(name, runtime.GOOS)
 }
 
-func (r *Resolved) addTarget(tc TargetConfig, sourcePath string) error {
-	t, err := newTarget(tc)
-	if err != nil {
-		return err
-	}
-	entry := targetEntry(t.Name)
-	for _, earlier := range r.Targets {
-		if earlier.Name == t.Name {
-			return r.repeated(entry, sourcePath)
-		}
-		// Trimming the outer directory would delete files of the inner one, also while that is under its own limit.
-		if contains(earlier.Dir, t.Dir) || contains(t.Dir, earlier.Dir) {
-			other := targetEntry(earlier.Name)
-			err := fmt.Errorf("%s (%s) overlaps %s (%s)", entry, t.Dir, other, earlier.Dir)
-			if file := r.files[other]; file != sourcePath && file != "" {
-				err = fmt.Errorf("%w in %s", err, file)
-			}
-			return err
-		}
-	}
-	r.Targets = append(r.Targets, t)
-	r.files[entry] = sourcePath
-	return nil
-}
-
-func (r *Resolved) addCheck(cc CheckConfig, sourcePath string) error {
+func (r *Resolved) addCheck(cc CheckConfig) error {
 	cc.Name = strings.TrimSpace(cc.Name)
 	if cc.Name == "" {
 		return errors.New("check missing required field \"name\"")
@@ -270,26 +241,14 @@ func (r *Resolved) addCheck(cc CheckConfig, sourcePath string) error {
 	default:
 		return fmt.Errorf("%s has unsupported type %q", entry, cc.Type)
 	}
-	if slices.ContainsFunc(r.Checks, func(earlier CheckConfig) bool { return earlier.Name == cc.Name }) {
-		return r.repeated(entry, sourcePath)
-	}
 	if cc.Enabled == nil {
 		cc.Enabled = new(true)
 	}
 	r.Checks = append(r.Checks, cc)
-	r.files[entry] = sourcePath
 	return nil
 }
 
-// repeated is the error for an entry of sourcePath whose name is taken.
-func (r *Resolved) repeated(entry, sourcePath string) error {
-	if file := r.files[entry]; file != sourcePath && file != "" {
-		return fmt.Errorf("%s is already in %s", entry, file)
-	}
-	return fmt.Errorf("%s is listed twice", entry)
-}
-
-// targetEntry names a target in errors and in Resolved.files.
+// targetEntry names a target in errors.
 func targetEntry(name string) string { return fmt.Sprintf("target %q", name) }
 
 func newTarget(tc TargetConfig) (paths.Target, error) {
@@ -333,12 +292,6 @@ func newTarget(tc TargetConfig) (paths.Target, error) {
 		return paths.Target{}, fmt.Errorf("%s has prune_cmd without max_size; the command runs only over that size", targetEntry(t.Name))
 	}
 	return t, nil
-}
-
-// contains reports whether inner is outer or below it, going by the paths alone.
-func contains(outer, inner string) bool {
-	rel, err := filepath.Rel(outer, inner)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 
 // droppedVariable matches what os.Expand removes without a call to its mapping: "${}", and "${" without an end.

@@ -102,36 +102,25 @@ func TestParseRefusesAnIncompleteEntry(t *testing.T) {
 	}
 }
 
-func TestParseRefusesANameListedTwice(t *testing.T) {
-	check := "[[check]]\nname = \"x\"\ntype = \"docker\"\n"
-	for config, want := range map[string]string{
-		target("x", "/a") + target("x", "/b"):           `target "x" is listed twice`,
-		target("x", "/a") + target(" x ", "/b"):         `target "x" is listed twice`,
-		check + check:                                   `check "x" is listed twice`,
-		check + "enabled = false\n" + check:             `check "x" is listed twice`,
-		check + strings.Replace(check, "x", "  x  ", 1): `check "x" is listed twice`,
-	} {
-		if _, err := Parse([]byte(config), "test.toml"); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: error %v, want %s", config, err, want)
-		}
+func TestLoadKeepsEachEntryInOrder(t *testing.T) {
+	check := "[[check]]\nname = \"c\"\ntype = \"docker\"\n"
+	writeConfigDir(t, map[string]string{
+		"config.toml": target("x", "/a") + target("x", "/a/b") + target("y", "/a") + check + check,
+		"more.toml":   target("x", "/a") + target("z", "/") + check,
+	})
+	res, err := Load("")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := Parse([]byte(target("x", "/a")+check), "test.toml"); err != nil {
-		t.Errorf("a target and a check of one name: %v", err)
+	var dirs []string
+	for _, target := range res.Targets {
+		dirs = append(dirs, target.Name+" "+target.Dir)
 	}
-}
-
-func TestLoadNamesTheFilesOfAConflict(t *testing.T) {
-	check := "[[check]]\nname = \"x\"\ntype = \"docker\"\n"
-	for name, tc := range map[string]struct{ first, second, want string }{
-		"target":  {target("x", "/a"), target("x", "/b"), `target "x" is already in `},
-		"check":   {check, check, `check "x" is already in `},
-		"overlap": {target("x", "/a"), target("y", "/a/b"), `target "y" (/a/b) overlaps target "x" (/a) in `},
-	} {
-		dir := writeConfigDir(t, map[string]string{"config.toml": tc.first, "more.toml": tc.second, "other.toml": target("z", "/z")})
-		_, err := Load("")
-		if err == nil || !strings.Contains(err.Error(), tc.want+filepath.Join(dir, "config.toml")) || !strings.Contains(err.Error(), filepath.Join(dir, "more.toml")) {
-			t.Errorf("%s: error %v, want %s and both files", name, err, tc.want)
-		}
+	if want := []string{"x /a", "x /a/b", "y /a", "x /a", "z /"}; !slices.Equal(dirs, want) {
+		t.Errorf("got targets %q, want %q", dirs, want)
+	}
+	if _, checks := names(res); !slices.Equal(checks, []string{"c", "c", "c"}) {
+		t.Errorf("got checks %q, want each of the three", checks)
 	}
 }
 

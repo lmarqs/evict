@@ -78,7 +78,6 @@ func TestInitWritesNothingForABadPath(t *testing.T) {
 	for name, tc := range map[string]struct{ cache, dir string }{
 		"relative": {"go-build", "off"},
 		"dot-dot":  {"go-build", "/a/../b"},
-		"overlap":  {"go-build", "HOME/.npm/go"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := newHome(t)

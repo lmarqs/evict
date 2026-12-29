@@ -1,6 +1,6 @@
 # Examples
 
-Copy any snippet into your config directory (`~/.config/evict/` on Linux, `~/Library/Application Support/evict/` on macOS), beside the `config.toml` that `evict init` writes. `evict` adds the entries of every `*.toml` file there to those of `config.toml`; a name that is already taken is an error. To try a file on its own, pass it with `--config`:
+Copy any snippet into your config directory (`~/.config/evict/` on Linux, `~/Library/Application Support/evict/` on macOS), beside the `config.toml` that `evict init` writes. `evict` adds the entries of every `*.toml` file there to those of `config.toml`. To try a file on its own, pass it with `--config`:
 
 ```sh
 evict doctor --config examples/sccache.toml

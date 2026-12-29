@@ -78,8 +78,6 @@ func TestDefaultTOMLRefusesAPath(t *testing.T) {
 		{"GOCACHE", "~/cache", []string{`"go-build"`, `"~/cache"`, "not absolute"}},
 		{"UV_CACHE_DIR", "/a/../b", []string{`"uv"`, `"/a/../b"`, `".."`}},
 		{"UV_CACHE_DIR", "/a/\xff", []string{`"uv"`, `"/a/\xff"`, "UTF-8"}},
-		{"GOCACHE", "/home/u/go/pkg/mod/build", []string{`"go-build"`, "/home/u/go/pkg/mod/build", `"go-mod"`, "overlaps"}},
-		{"ZIG_GLOBAL_CACHE_DIR", "/home/u", []string{`"zig"`, "(/home/u)", "overlaps"}},
 	} {
 		t.Run(tc.env+"="+tc.value, func(t *testing.T) {
 			setCacheHome(t, "/home/u")

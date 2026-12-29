@@ -78,6 +78,39 @@ func TestAnyDirectoryIsTrimmed(t *testing.T) {
 	}
 }
 
+func TestEachEntryIsDoneInOrder(t *testing.T) {
+	f := newRunFixture(t)
+	config := filepath.Join(f.dir, "order.toml")
+	writeFile(t, config, strings.ReplaceAll(`
+[[target]]
+name = "inner"
+path = "DIR/files/sub"
+min_age = "0"
+max_size = "1000B"
+[[target]]
+name = "outer"
+path = "DIR/files"
+min_age = "0"
+max_size = "1000B"
+[[target]]
+name = "inner"
+path = "DIR/files/sub"
+min_age = "0"
+max_size = "1000B"
+`, "DIR", f.dir), 0o644)
+	code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
+	want := `[OK]   inner      reclaimed 1000 B (1 files, 2.0 KiB -> 1000 B)
+[OK]   outer      reclaimed 2.0 KiB (2 files, 2.9 KiB -> 1000 B)
+[OK]   inner      reclaimed 0 B (0 files, 0 B -> 0 B)
+`
+	if code != 0 || !strings.HasPrefix(out, want) {
+		t.Errorf("exit %d, want 0 and\n%sgot\n%s", code, want, out)
+	}
+	if left := f.files(t); strings.Contains(left, "files/sub") || !strings.Contains(left, "files/newest") {
+		t.Errorf("want only files/newest of the cache left: %s", left)
+	}
+}
+
 func TestACacheThatCannotBeMeasuredIsAnError(t *testing.T) {
 	f := newRunFixture(t)
 	starts := countStarts(t, f)

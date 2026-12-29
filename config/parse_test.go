@@ -3,7 +3,6 @@ package config
 import (
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -68,13 +67,5 @@ func TestParseIntoAddsToAnyBase(t *testing.T) {
 	}
 	if len(base.Targets) != 1 {
 		t.Errorf("base changed to %+v", base)
-	}
-	for config, want := range map[string]string{
-		target("x", "/b"):   `target "x"`,
-		target("y", "/a/b"): `overlaps target "x" (/a)`,
-	} {
-		if _, err := ParseInto(base, []byte(config), "test.toml"); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: error %v, want %s", config, err, want)
-		}
 	}
 }

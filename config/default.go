@@ -18,8 +18,8 @@ const headerComment = `# What evict works on: a cache or check that is not liste
 # "evict init" wrote the built-in caches and checks here, with the paths that the environment gave at that moment. When a
 # cache moves, change its path, also where prune_cmd repeats it. Delete an entry that you do not want.
 #
-# evict reads this file first and then the other *.toml files of the directory. No entry replaces another: a name listed
-# twice is an error, and so are two targets of which one contains the other. With --config, evict reads one file alone.
+# evict reads this file first and then the other *.toml files of the directory, and works through the entries in this
+# order. No entry replaces another, also not one of the same name. With --config, evict reads one file alone.
 
 # What sizes and max_size count: "apparent" is what the files hold, "allocated" the disk blocks they take, after
 # compression. Use "allocated" when a quota or a full disk is the reason to trim.

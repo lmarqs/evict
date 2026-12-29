@@ -137,16 +137,15 @@ evict tui
 
 Other `*.toml` files in the same directory (for example `~/.config/evict/sccache.toml`) add their entries, in alphabetical order after `config.toml`. With `--config /path/to/config.toml`, `evict` reads that one file alone.
 
-No entry changes another. The configuration fails to load, and the command does nothing, when:
+`evict` works through the entries in this order, each on its own, also when two have the same `name` or one `path` lies inside another. To change a cache, edit its entry.
 
-- two targets, or two checks, have the same `name`. To change a cache, edit its entry in `config.toml`;
-- the `path` of one target is the same as another's or inside it, because trimming the outer directory would delete files of the inner one. Symbolic links are not followed for this check;
-- a `[[target]]` has no `path`, or a `[[check]]` has no `type`;
+The configuration fails to load, and the command does nothing, when:
+
+- an entry has no `name`, a `[[target]]` no `path`, or a `[[check]]` no `type`;
 - a `[[target]]` has a `prune_cmd` and no `max_size`, or `max_size = "0"`, because the command [would never run](#when-a-prune_cmd-runs);
-- a key is unknown.
+- a value is not valid, or a key is unknown.
 
-An entry whose `os` is another system, and a target with `disabled = true`, count as absent. A check with `enabled = false` does not run, but its name stays taken.
-
+An entry whose `os` is another system, and a target with `disabled = true`, count as absent. A check with `enabled = false` does not run.
 
 ### `[[target]]` vs `[[check]]`
 
