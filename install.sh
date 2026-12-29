@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-REPO="alexrios/evict"
+REPO="lmarqs/evict"
 INSTALL_DIR="${EVICT_INSTALL_DIR:-$HOME/.local/bin}"
 VERSION="${EVICT_VERSION:-latest}"
 
@@ -17,7 +17,7 @@ Installs the evict static binary for Linux or macOS (amd64/arm64).
 
 Environment variables:
   EVICT_INSTALL_DIR  Target directory for the evict binary (default: ~/.local/bin)
-  EVICT_VERSION      Release tag to install, e.g. v0.1.0 (default: latest)
+  EVICT_VERSION      Release tag to install, e.g. v0.3.0 (default: latest)
   GITHUB_TOKEN       Optional GitHub token for private or rate-limited downloads
 EOF
       exit 0

@@ -5,3 +5,5 @@ CGO_ENABLED = "0" # a static binary, whatever C library the machine has
 "github:lmarqs/the-cook" = "17.0.0"
 go = "1.27.5"
 goreleaser = "2.20.7"
+node = "26.15.1"
+pnpm = "12.31.0"

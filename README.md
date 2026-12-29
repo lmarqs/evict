@@ -29,16 +29,10 @@ Over time, you end up running a dozen disconnected commands just to find out wha
 
 ## Installation
 
-### Homebrew (macOS & Linux)
-
-```sh
-brew install --cask alexrios/tap/evict
-```
-
 ### Install script (`curl`)
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/alexrios/evict/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/lmarqs/evict/main/install.sh | sh
 ```
 
 Installs the static binary for Linux or macOS (`amd64`/`arm64`) to `~/.local/bin/evict` with SHA-256 verification. Override the directory or version with `EVICT_INSTALL_DIR` and `EVICT_VERSION`.
@@ -48,7 +42,7 @@ Installs the static binary for Linux or macOS (`amd64`/`arm64`) to `~/.local/bin
 Requires Go 1.27+.
 
 ```sh
-git clone https://github.com/alexrios/evict.git
+git clone https://github.com/lmarqs/evict.git
 cd evict
 go build -o evict .
 cp evict ~/.local/bin/
@@ -256,10 +250,6 @@ The core packages are exported under `github.com/alexrios/evict`:
 - `github.com/alexrios/evict/cache` — hardlink-aware directory scanner and age/LRU pruner
 - `github.com/alexrios/evict/config` — TOML loader that adds up the files of the config directory; `config.Load("")` returns an error when there is none
 - `github.com/alexrios/evict/doctor` — policy auditing (`journald`, `docker`, `env`, `command`)
-
-```sh
-go get github.com/alexrios/evict@latest
-```
 
 ```go
 package main
