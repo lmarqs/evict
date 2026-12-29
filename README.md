@@ -62,7 +62,7 @@ cp evict ~/.local/bin/
 evict init
 ```
 
-Run this once, before any other command: `status`, `run`, `doctor`, `tui` and `daemon run` stop with an error without a [configuration](#configuration). `evict init` lists the common toolchains' caches, also those that do not exist yet, with the paths that your environment gives at that moment (`GOCACHE`, `XDG_CACHE_HOME` and the like). When a cache moves later, change its `path` in the file.
+Run this once, before any other command: `status`, `run`, `doctor`, `tui` and `daemon run` stop with an error without a [configuration](#configuration). `evict init` lists the common toolchains' caches, also those that do not exist yet, with the paths that your environment gives at that moment (`GOCACHE`, `XDG_CACHE_HOME` and the like). When a cache moves later, change its `path` in the file, and the same path in its [`prune_cmd` or `prune_env`](#the-directory-a-prune_cmd-cleans).
 
 `evict init` keeps a file that exists; `--force` replaces it. It writes nothing when a path is not absolute, contains `..` or overlaps another.
 
@@ -102,7 +102,7 @@ evict doctor --fix
 evict doctor --json
 ```
 
-`evict doctor --fix` trims only the caches over their `max_size` and reports pass/fail for each: with the cache's `prune_cmd` (such as `uv cache prune` or `pnpm store prune`), or file by file as `evict run` does. It starts a command that several caches share only once. A command that is not installed is a failed fix. A cache that stays over its limit because its files are [in use](#files-in-use) is not. `--fix` does not run the `[[check]]` entries. A cache with a `prune_cmd` whose path `evict run` reports an [error](#refused-directories) for counts as a failed fix, and its command does not start.
+`evict doctor --fix` trims only the caches over their `max_size` and reports pass/fail for each: with the cache's `prune_cmd` (such as `uv cache prune` or `pnpm store prune`), or file by file as `evict run` does. It starts a command that several caches share, with the same `prune_env`, only once. A command that is not installed is a failed fix. A cache that stays over its limit because its files are [in use](#files-in-use) is not. `--fix` does not run the `[[check]]` entries. A cache with a `prune_cmd` whose path `evict run` reports an [error](#refused-directories) for counts as a failed fix, and its command does not start.
 
 `evict doctor` exits with code `1` when one or more warnings are found, making it easy to wire into scripts or periodic checks.
 
@@ -208,6 +208,23 @@ Supported sizes: `B`, `K`/`KB`/`KiB`, `M`/`MB`/`MiB`, `G`/`GB`/`GiB`, `T`/`TB`/`
 Supported `[[check]]` types: `journald`, `docker`, `env`, and `command`.  
 Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`); write `$$` for a dollar sign. A variable that is unset, empty or malformed (`${}`, or `${` without its `}`) is an error.
 
+### The directory a `prune_cmd` cleans
+
+A `prune_cmd` cleans the directory that its tool chooses, whatever `path` says: `path` only decides what `evict` measures and checks. Name the same directory to the tool, as an argument or, for a tool that has none, as a variable in `prune_env`:
+
+```toml
+[[target]]
+name = "go-mod"
+path = "/home/alice/go/pkg/mod"
+max_size = "10GiB"
+prune_cmd = ["go", "clean", "-modcache"]
+prune_env = { GOMODCACHE = "/home/alice/go/pkg/mod" }
+```
+
+The command gets the variables of `prune_env` besides those of `evict`, and they win. Their values, like the arguments in `prune_cmd`, are used as written: `~` and `$HOME` mean nothing there. `prune_env` without a `prune_cmd` is an error.
+
+`evict init` writes the commands of `go`, `uv` and `pnpm` this way. `pnpm store prune` also clears pnpm's own metadata cache, outside the store.
+
 ### What a size counts
 
 The top-level key `size`, which goes above the first `[[target]]`, says what `max_size` and every reported size count:
@@ -237,7 +254,7 @@ A path that leads to a file is an error too. For a target with a `prune_cmd`, so
 
 A refused target makes `evict run` exit with code `1`, also with `--dry-run`; the other targets still run. `evict doctor --fix` checks every target with a `prune_cmd` in the same way.
 
-Any other directory is accepted, `~/Documents` included, so check each `path` with `evict run --dry-run` first. A target with a `prune_cmd` works on the directory its tool is configured with, whatever `path` says. The check belongs to these commands: a Go program that calls `cache.Prune` does not get it.
+Any other directory is accepted, `~/Documents` included, so check each `path` with `evict run --dry-run` first. The check looks at `path`, which need not be [the directory that a `prune_cmd` cleans](#the-directory-a-prune_cmd-cleans). It belongs to these commands: a Go program that calls `cache.Prune` does not get it.
 
 ## Scheduling periodic runs
 
