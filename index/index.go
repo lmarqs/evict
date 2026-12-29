@@ -21,11 +21,12 @@ const CurrentVersion = 1
 
 // Entry holds the cached total byte size for a single target directory.
 type Entry struct {
-	Dir        string    `json:"dir"`
-	Exists     bool      `json:"exists"`
-	TotalBytes int64     `json:"totalBytes"`
-	UpdatedAt  time.Time `json:"updatedAt"`
-	Source     string    `json:"source"` // "scan" or "daemon"
+	Dir            string    `json:"dir"`
+	Exists         bool      `json:"exists"`
+	TotalBytes     int64     `json:"totalBytes"`
+	AllocatedBytes int64     `json:"allocatedBytes,omitempty"` // 0 in an entry that an older evict wrote
+	UpdatedAt      time.Time `json:"updatedAt"`
+	Source         string    `json:"source"` // "scan" or "daemon"
 }
 
 // Store is the on-disk and daemon-served cache index.
@@ -163,11 +164,12 @@ func (s Store) UpdateFromScans(targets []paths.Target, scans []cache.ScanResult,
 			continue
 		}
 		out.Entries[t.Dir] = Entry{
-			Dir:        t.Dir,
-			Exists:     scans[i].Exists,
-			TotalBytes: scans[i].TotalBytes,
-			UpdatedAt:  now,
-			Source:     source,
+			Dir:            t.Dir,
+			Exists:         scans[i].Exists,
+			TotalBytes:     scans[i].TotalBytes,
+			AllocatedBytes: scans[i].AllocatedBytes,
+			UpdatedAt:      now,
+			Source:         source,
 		}
 	}
 	return out
@@ -180,11 +182,12 @@ func UpdateTarget(indexPath, dir string, res cache.ScanResult, now time.Time) er
 		s = NewStore()
 	}
 	s.Entries[dir] = Entry{
-		Dir:        dir,
-		Exists:     res.Exists,
-		TotalBytes: res.TotalBytes,
-		UpdatedAt:  now,
-		Source:     "scan",
+		Dir:            dir,
+		Exists:         res.Exists,
+		TotalBytes:     res.TotalBytes,
+		AllocatedBytes: res.AllocatedBytes,
+		UpdatedAt:      now,
+		Source:         "scan",
 	}
 	return Save(indexPath, s)
 }
@@ -277,9 +280,10 @@ func resolveFromStore(s Store, targets []paths.Target) ([]cache.ScanResult, []er
 			return nil, nil, false
 		}
 		results[i] = cache.ScanResult{
-			Dir:        t.Dir,
-			Exists:     e.Exists,
-			TotalBytes: e.TotalBytes,
+			Dir:            t.Dir,
+			Exists:         e.Exists,
+			TotalBytes:     e.TotalBytes,
+			AllocatedBytes: e.AllocatedBytes,
 		}
 	}
 	return results, errs, true

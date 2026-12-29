@@ -1,10 +1,15 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/alexrios/evict/cache"
+	"github.com/alexrios/evict/index"
 )
 
 // Regression test for commit 85d4ae2 (the ONLY bugfix commit in git history):
@@ -156,4 +161,37 @@ func TestRegression_CmdDaemonRejectsUnexpectedArg(t *testing.T) {
 	if code := cmdDaemon([]string{"--config", "/dev/null", "bogus"}); code != 2 {
 		t.Fatalf("expected exit 2 for unexpected daemon subcommand after flag, got %d", code)
 	}
+}
+
+// An index or a daemon from an older evict knows no allocated size: that is a reason to scan, not a size of 0.
+func TestAllocatedNeedsAKnownSize(t *testing.T) {
+	f := newRunFixture(t)
+	dir := filepath.Join(f.dir, "under")
+	config := filepath.Join(f.dir, "allocated.toml")
+	writeFile(t, config, "mode = \"replace\"\nsize = \"allocated\"\n[[target]]\nname = \"under\"\npath = \""+dir+"\"\n", 0o644)
+
+	// ZFS allocates some seconds after a write, so only a status between two equal scans counts.
+	for range 10 {
+		if err := index.UpdateTarget(index.DefaultIndexPath(), dir, cache.ScanResult{Exists: true, TotalBytes: 1000}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		before, err := cache.ScanTotals(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, stderr := capture(t, func() int { return cmdStatus([]string{"--cached", "--json", "--config", config}) })
+		after, err := cache.ScanTotals(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before.AllocatedBytes != after.AllocatedBytes {
+			time.Sleep(time.Second)
+			continue
+		}
+		if want := fmt.Sprintf(`"bytes":%d,`, after.AllocatedBytes); after.AllocatedBytes == 0 || !strings.Contains(stdout, want) {
+			t.Errorf("exit %d, want %s in %s%s", code, want, stdout, stderr)
+		}
+		return
+	}
+	t.Fatal("the allocated size never settled")
 }

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestDefaultTargetsAndXDGCache(t *testing.T) {
@@ -18,6 +19,9 @@ func TestDefaultTargetsAndXDGCache(t *testing.T) {
 	byName := make(map[string]Target, len(targets))
 	for _, tgt := range targets {
 		byName[tgt.Name] = tgt
+		if tgt.MinAge != 2*time.Hour {
+			t.Errorf("%s.MinAge = %s, want 2h", tgt.Name, tgt.MinAge)
+		}
 	}
 
 	if got := byName["uv"].Dir; got != filepath.Join(xdg, "uv") {

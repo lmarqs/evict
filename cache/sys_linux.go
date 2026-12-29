@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/alexrios/evict/internal/eviction"
 )
 
 const (
@@ -23,11 +25,6 @@ const (
 	dtLnk            = syscall.DT_LNK
 	dtReg            = syscall.DT_REG
 )
-
-type fileID struct {
-	dev uint64
-	ino uint64
-}
 
 func lastAccessTime(info fs.FileInfo) time.Time {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
@@ -48,15 +45,13 @@ func statLastAccess(st *syscall.Stat_t) time.Time {
 	return mtime
 }
 
-func getHardlinkID(info fs.FileInfo) (fileID, bool, bool) {
+// getHardlinkID returns which file it is, whether it has several links, and how many: zero values when unknown.
+func getHardlinkID(info fs.FileInfo) (fileID, bool, uint64) {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
-		return fileID{}, false, false
+		return fileID{}, false, 0
 	}
-	if st.Nlink <= 1 {
-		return fileID{}, false, true
-	}
-	return fileID{dev: uint64(st.Dev), ino: uint64(st.Ino)}, true, true
+	return fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}, st.Nlink > 1, uint64(st.Nlink)
 }
 
 func fstatatNoFollow(dirfd int, name *byte, st *syscall.Stat_t) syscall.Errno {
@@ -104,7 +99,8 @@ type rootTask struct {
 
 // walkLinux runs a single unified parallel ReadDirent + io_uring/newfstatat pool across dirs.
 // When collectFiles is true, per-file FileEntry records are returned for Prune.
-func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
+// Without uring, or where the kernel offers none, every file goes through newfstatat.
+func walkLinux(dirs []string, collectFiles, uring bool) ([]ScanResult, []error) {
 	results := make([]ScanResult, len(dirs))
 	rootErrs := make([]error, len(dirs))
 	var queue []rootTask
@@ -120,7 +116,7 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 			continue
 		}
 		if !info.IsDir() {
-			rootErrs[i] = fmt.Errorf("not a directory: %s", dir)
+			rootErrs[i] = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
 			continue
 		}
 		walkRoot := filepath.Clean(dir)
@@ -135,6 +131,7 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 			}
 		}
 		results[i].Exists = true
+		results[i].root = walkRoot
 		queue = append(queue, rootTask{rootIdx: i, dir: walkRoot, isRoot: true})
 	}
 	if len(queue) == 0 {
@@ -160,22 +157,26 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 	for range workers {
 		wg.Go(func() {
 			buf := make([]byte, readBufSize)
-			localBytes := make([]int64, len(dirs))
-			localSeen := make([]map[fileID]int64, len(dirs))
+			localBytes := make([]sizes, len(dirs))
+			localSeen := make([]map[fileID]sizes, len(dirs))
 			localErrs := make([][]error, len(dirs))
 			var localFiles [][]FileEntry
 			if collectFiles {
 				localFiles = make([][]FileEntry, len(dirs))
 			}
 			for i := range dirs {
-				localSeen[i] = make(map[fileID]int64, 64)
+				localSeen[i] = make(map[fileID]sizes, 64)
 			}
 			var batch []rootTask
 			var st syscall.Stat_t
 
 			runtime.LockOSThread()
 			defer runtime.UnlockOSThread()
-			ring, useRing := newStatxRing(statxRingDepth, collectFiles)
+			var ring *statxRing
+			var useRing bool
+			if uring {
+				ring, useRing = newStatxRing(statxRingDepth, collectFiles)
+			}
 			defer func() {
 				if ring != nil {
 					ring.close()
@@ -183,48 +184,51 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 			}()
 
 			recordStatx := func(idx int, cur, name string, sx *statxBuf) {
-				var id fileID
-				sz := int64(sx.size)
+				id := fileID{Dev: sx.devID(), Ino: sx.ino}
+				sz := sizes{apparent: int64(sx.size), allocated: int64(sx.blocks) * statBlockSize}
 				hardlinked := sx.nlink > 1
 				if hardlinked {
-					id = fileID{dev: sx.devID(), ino: sx.ino}
 					if _, dup := localSeen[idx][id]; !dup {
 						localSeen[idx][id] = sz
-						localBytes[idx] += sz
+						localBytes[idx].add(sz)
 					}
 				} else {
-					localBytes[idx] += sz
+					localBytes[idx].add(sz)
 				}
 				if collectFiles {
 					localFiles[idx] = append(localFiles[idx], FileEntry{
 						Path:       joinPath(cur, name),
-						Size:       sz,
+						Size:       sz.apparent,
+						Allocated:  sz.allocated,
 						LastAccess: sx.lastAccess(),
-						id:         id,
-						hasID:      hardlinked,
+						ID:         id,
+						HasID:      hardlinked,
+						Links:      uint64(sx.nlink),
 					})
 				}
 			}
 
 			recordFile := func(idx int, cur, name string, st *syscall.Stat_t) {
-				var id fileID
+				id := fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}
+				sz := sizes{apparent: st.Size, allocated: int64(st.Blocks) * statBlockSize}
 				hardlinked := st.Nlink > 1
 				if hardlinked {
-					id = fileID{dev: uint64(st.Dev), ino: uint64(st.Ino)}
 					if _, dup := localSeen[idx][id]; !dup {
-						localSeen[idx][id] = st.Size
-						localBytes[idx] += st.Size
+						localSeen[idx][id] = sz
+						localBytes[idx].add(sz)
 					}
 				} else {
-					localBytes[idx] += st.Size
+					localBytes[idx].add(sz)
 				}
 				if collectFiles {
 					localFiles[idx] = append(localFiles[idx], FileEntry{
 						Path:       joinPath(cur, name),
-						Size:       st.Size,
+						Size:       sz.apparent,
+						Allocated:  sz.allocated,
 						LastAccess: statLastAccess(st),
-						id:         id,
-						hasID:      hardlinked,
+						ID:         id,
+						HasID:      hardlinked,
+						Links:      uint64(st.Nlink),
 					})
 				}
 			}
@@ -431,10 +435,10 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 
 			mu.Lock()
 			for i := range dirs {
-				results[i].TotalBytes += localBytes[i]
+				total := localBytes[i]
 				for id, sz := range localSeen[i] {
 					if _, dup := seens[i][id]; dup {
-						results[i].TotalBytes -= sz
+						total.subtract(sz)
 					} else {
 						seens[i][id] = struct{}{}
 					}
@@ -442,6 +446,7 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 				if collectFiles && len(localFiles[i]) > 0 {
 					results[i].Files = append(results[i].Files, localFiles[i]...)
 				}
+				results[i].add(total)
 				if len(localErrs[i]) > 0 {
 					errList[i] = append(errList[i], localErrs[i]...)
 				}
@@ -468,15 +473,23 @@ func isTransientDirErr(err error) bool {
 }
 
 func scanTotalsFast(dir string) (ScanResult, error) {
-	res, errs := walkLinux([]string{dir}, false)
+	res, errs := walkLinux([]string{dir}, false, true)
 	return res[0], errs[0]
 }
 
 func scanTotalsManyFast(dirs []string) ([]ScanResult, []error) {
-	return walkLinux(dirs, false)
+	return walkLinux(dirs, false, true)
 }
 
 func scanFullFast(dir string) (ScanResult, error, bool) {
-	res, errs := walkLinux([]string{dir}, true)
+	res, errs := walkLinux([]string{dir}, true, true)
 	return res[0], errs[0], true
+}
+
+func allocatedSize(info fs.FileInfo) int64 {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return info.Size()
+	}
+	return int64(st.Blocks) * statBlockSize
 }

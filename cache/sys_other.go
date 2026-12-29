@@ -7,17 +7,12 @@ import (
 	"time"
 )
 
-type fileID struct {
-	dev uint64
-	ino uint64
-}
-
 func lastAccessTime(info fs.FileInfo) time.Time {
 	return info.ModTime()
 }
 
-func getHardlinkID(_ fs.FileInfo) (fileID, bool, bool) {
-	return fileID{}, false, false
+func getHardlinkID(_ fs.FileInfo) (fileID, bool, uint64) {
+	return fileID{}, false, 0
 }
 
 func isTransientDirErr(_ error) bool {
@@ -34,4 +29,8 @@ func scanTotalsManyFast(dirs []string) ([]ScanResult, []error) {
 
 func scanFullFast(_ string) (ScanResult, error, bool) {
 	return ScanResult{}, nil, false
+}
+
+func allocatedSize(info fs.FileInfo) int64 {
+	return info.Size()
 }

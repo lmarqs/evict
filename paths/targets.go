@@ -6,19 +6,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/alexrios/evict/internal/eviction"
 )
 
 // Target describes a single cache directory managed by evict.
-type Target struct {
-	Name      string
-	Category  string
-	Dir       string
-	MaxAge    time.Duration
-	MaxBytes  int64
-	PruneCmd  []string // optional native prune command (e.g. uv cache prune)
-	Note      string
-	IsDirOnly bool // true if Dir is inspected/reported but not file-evicted directly
-}
+type Target = eviction.Target
 
 const (
 	GiB = int64(1 << 30)
@@ -41,6 +34,7 @@ func DefaultTargets() []Target {
 		if t.Dir == "" {
 			return
 		}
+		t.MinAge = eviction.DefaultMinAge
 		targets = append(targets, t)
 	}
 
