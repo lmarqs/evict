@@ -247,9 +247,10 @@ func cmdRun(args []string) int {
 	}
 
 	results := eviction.Runner{
-		Caches:   diskCaches{},
-		Commands: processes{stdout: commandOutput(*asJSON), stderr: os.Stderr},
-		Index:    sizeIndex{},
+		Caches:    diskCaches{},
+		Commands:  processes{stdout: commandOutput(*asJSON), stderr: os.Stderr},
+		Index:     sizeIndex{},
+		Protected: protectedDirs(),
 		Started: func(r eviction.Result) {
 			if !*asJSON {
 				printStarted(r, *dryRun)

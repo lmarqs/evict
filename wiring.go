@@ -6,6 +6,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +24,12 @@ type diskCaches struct{}
 func (diskCaches) Exists(dir string) bool {
 	_, err := os.Stat(dir)
 	return err == nil
+}
+
+func (diskCaches) Same(a, b string) bool {
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
 }
 
 func (diskCaches) Size(dir string) (int64, bool, error) {
@@ -61,17 +70,40 @@ func (sizeIndex) Forget(dir string) {
 	_ = index.DeleteTarget(index.DefaultIndexPath(), dir)
 }
 
+// protectedDirs returns the home directories: $HOME, the account's own, which a service may run without, and where each
+// of them leads through links.
+func protectedDirs() []string {
+	homes := []string{os.Getenv("HOME")}
+	if account, err := user.Current(); err == nil {
+		homes = append(homes, account.HomeDir)
+	}
+	var dirs []string
+	add := func(dir string) {
+		if filepath.IsAbs(dir) && !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	for _, home := range homes {
+		add(home)
+		if resolved, err := filepath.EvalSymlinks(home); err == nil {
+			add(resolved)
+		}
+	}
+	return dirs
+}
+
 // pruneOne holds one target to its limits as `evict run` does, printing nothing. False means that there was nothing to
 // do. A failed command's own message replaces its exit status as the error.
 func pruneOne(t paths.Target, dryRun bool) (eviction.Result, bool) {
 	var printed bytes.Buffer
 	ignore := func(eviction.Result) {}
 	results := eviction.Runner{
-		Caches:   diskCaches{},
-		Commands: processes{stdout: &printed, stderr: &printed},
-		Index:    sizeIndex{},
-		Started:  ignore,
-		Finished: ignore,
+		Caches:    diskCaches{},
+		Commands:  processes{stdout: &printed, stderr: &printed},
+		Index:     sizeIndex{},
+		Protected: protectedDirs(),
+		Started:   ignore,
+		Finished:  ignore,
 	}.Run([]paths.Target{t}, eviction.Options{DryRun: dryRun})
 	if len(results) == 0 {
 		return eviction.Result{}, false

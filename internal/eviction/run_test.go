@@ -24,6 +24,17 @@ func (f *fakes) logf(format string, args ...any) { f.log = append(f.log, fmt.Spr
 
 func (f *fakes) Exists(dir string) bool { _, ok := f.sizes[dir]; return ok }
 
+// Same knows one link, /link, which leads to /home/u.
+func (f *fakes) Same(a, b string) bool {
+	follow := func(dir string) string {
+		if dir == "/link" {
+			return "/home/u"
+		}
+		return dir
+	}
+	return follow(a) == follow(b)
+}
+
 func (f *fakes) Size(dir string) (int64, bool, error) {
 	if dir == f.broken {
 		return 0, false, errBroken
@@ -117,6 +128,49 @@ func TestRun(t *testing.T) {
 				t.Errorf("error %v, want %v", results[0].Err, tc.err)
 			}
 		})
+	}
+}
+
+func TestRunRefuses(t *testing.T) {
+	run := func(dir string, native bool, opts Options) (*fakes, []Result) {
+		f := &fakes{sizes: map[string]int64{dir: 100}, installed: []string{"uv"}}
+		target := Target{Name: "t", Dir: dir, MaxBytes: 10}
+		if native {
+			target.PruneCmd, target.IsDirOnly = []string{"uv", "cache", "prune"}, true
+		}
+		return f, Runner{
+			Caches: f, Commands: f, Index: f,
+			Protected: []string{"/home/u"},
+			Started:   func(Result) { f.logf("started") },
+			Finished:  func(Result) { f.logf("finished") },
+		}.Run([]Target{target}, opts)
+	}
+
+	for _, tc := range []struct{ dir, err string }{
+		{"cache", `refused: "cache" is not an absolute path`},
+		{"", `refused: "" is not an absolute path`},
+		{"/", `refused: "/" is the root directory`},
+		{"/home/u", `refused: "/home/u" is or contains the home directory /home/u`},
+		{"/home", `refused: "/home" is or contains the home directory /home/u`},
+		{"/link", `refused: "/link" is or contains the home directory /home/u`},
+	} {
+		for _, native := range []bool{false, true} {
+			for _, dry := range []bool{false, true} {
+				f, results := run(tc.dir, native, Options{DryRun: dry})
+				if len(results) != 1 || results[0].Err == nil || results[0].Err.Error() != tc.err {
+					t.Errorf("%q, native=%v, dry=%v: got %+v, want the error %s", tc.dir, native, dry, results, tc.err)
+				}
+				if !slices.Equal(f.log, []string{"finished"}) {
+					t.Errorf("%q, native=%v, dry=%v: did %q, want only finished", tc.dir, native, dry, f.log)
+				}
+			}
+		}
+	}
+
+	for _, dir := range []string{"/home/u/.cache", "/var/cache/x"} {
+		if f, results := run(dir, false, Options{}); len(results) != 1 || results[0].Err != nil || !strings.HasPrefix(f.log[0], "evict "+dir) {
+			t.Errorf("%q: got %+v and did %q, want it to run", dir, results, f.log)
+		}
 	}
 }
 

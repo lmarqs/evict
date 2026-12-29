@@ -193,6 +193,18 @@ Supported sizes: `B`, `K`/`KB`/`KiB`, `M`/`MB`/`MiB`, `G`/`GB`/`GiB`, `T`/`TB`/`
 Supported `[[check]]` types: `journald`, `docker`, `env`, and `command`.  
 Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`).
 
+### Refused directories
+
+`evict run` and `evict tui` refuse a target, delete nothing for it and report an error that starts with `refused:` when its path is:
+
+- not absolute;
+- `/`;
+- a home directory or a parent of one. The home directories are `$HOME` and the home of the account that runs `evict`. A symbolic link to such a directory is refused too.
+
+A refused target makes `evict run` exit with code `1`, also with `--dry-run`; the other targets still run.
+
+Any other directory is accepted, `~/Documents` included, so check each `path` with `evict run --dry-run` first. A target with a `prune_cmd` works on the directory its tool is configured with, whatever `path` says. The check belongs to the two commands: a Go program that calls `cache.Prune` does not get it.
+
 ## Scheduling periodic runs
 
 ### Linux (`systemd --user`)

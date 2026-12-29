@@ -1,11 +1,50 @@
 package main
 
 import (
+	"os"
+	"os/user"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/alexrios/evict/paths"
 )
+
+func TestProtectedDirs(t *testing.T) {
+	account, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for home, want := range map[string][]string{
+		"/elsewhere": {"/elsewhere", account.HomeDir},
+		"":           {account.HomeDir},
+	} {
+		t.Setenv("HOME", home)
+		got := protectedDirs()
+		for _, dir := range want {
+			if !slices.Contains(got, dir) {
+				t.Errorf("HOME=%q: got %q, want it to hold %s", home, got, dir)
+			}
+		}
+		if slices.Contains(got, "") {
+			t.Errorf("HOME=%q: got an empty path in %q", home, got)
+		}
+	}
+}
+
+func TestPruneOneRefusesHome(t *testing.T) {
+	f := newRunFixture(t)
+	kept := filepath.Join(f.dir, "home", "kept")
+	writeFile(t, kept, "x", 0o644)
+	r, ran := pruneOne(paths.Target{Name: "home", Dir: filepath.Join(f.dir, "home"), MaxBytes: 1}, false)
+	if !ran || r.Err == nil || !strings.HasPrefix(r.Err.Error(), "refused: ") {
+		t.Errorf("ran=%v, error %v, want a refusal", ran, r.Err)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Error(err)
+	}
+}
 
 func TestPruneOneKeepsAWipingCacheUnderItsLimit(t *testing.T) {
 	f := newRunFixture(t)

@@ -8,6 +8,7 @@ exit 1
 [WARN] mod-broken not a directory: DIR/not-a-dir
 [DRY]  tidy       would run: tidy --all
 [DRY]  fail       would run: fail
+[WARN] relative   refused: "relative-dir" is not an absolute path
 [OK]   last       would reclaim 0 B (0 files, 1000 B -> 1000 B)
 
 Would reclaim 2.9 KiB across file-evicted caches.
@@ -39,3 +40,4 @@ DIR/no-binary exists=true bytes=1000
 DIR/not-a-dir exists=true bytes=1
 DIR/tidy exists=true bytes=1000
 DIR/under exists=true bytes=1000
+relative-dir exists=false bytes=0

@@ -2,12 +2,16 @@ package eviction
 
 import (
 	"cmp"
+	"fmt"
+	"path"
 	"time"
 )
 
 // Caches reaches the cache directories.
 type Caches interface {
 	Exists(dir string) bool
+	// Same reports whether a and b lead to the same existing directory, whatever their spelling and links.
+	Same(a, b string) bool
 	// Size reports a missing directory as exists=false, without an error.
 	Size(dir string) (bytes int64, exists bool, err error)
 	// Evict applies limits to the files in dir. A missing directory gives an Outcome that does not exist.
@@ -31,6 +35,8 @@ type Runner struct {
 	Caches   Caches
 	Commands Commands
 	Index    Index
+	// Protected holds absolute paths, the home directories. A target that is or contains one is refused, as / always is.
+	Protected []string
 	// Started is told of a native command before it runs, or in a dry run instead of running it.
 	Started func(Result)
 	// Finished is told of each result that Run also returns, except a native command's dry run.
@@ -52,10 +58,15 @@ type Result struct {
 }
 
 // Run goes through targets in order and leaves out those with nothing to do: a missing directory, a native command that
-// is not installed, or one that wipes a cache still under its limit. One target's failure does not stop the next.
+// is not installed, or one that wipes a cache still under its limit. A dangerous directory gives an error, in a dry run
+// too. One target's failure does not stop the next.
 func (r Runner) Run(targets []Target, opts Options) []Result {
 	results := []Result{}
 	for _, t := range targets {
+		if err := r.refuse(t.Dir); err != nil {
+			results = append(results, r.finish(Result{Target: t, Err: err}))
+			continue
+		}
 		run := r.evictFiles
 		if t.IsDirOnly {
 			run = r.runNative
@@ -65,6 +76,24 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 		}
 	}
 	return results
+}
+
+// refuse returns an error for a directory in which a deletion would reach beyond a cache.
+func (r Runner) refuse(dir string) error {
+	if !path.IsAbs(dir) {
+		return fmt.Errorf("refused: %q is not an absolute path", dir)
+	}
+	if r.Caches.Same(dir, "/") {
+		return fmt.Errorf("refused: %q is the root directory", dir)
+	}
+	for _, home := range r.Protected {
+		for at := path.Clean(home); path.IsAbs(at) && at != "/"; at = path.Dir(at) {
+			if r.Caches.Same(dir, at) {
+				return fmt.Errorf("refused: %q is or contains the home directory %s", dir, home)
+			}
+		}
+	}
+	return nil
 }
 
 func (r Runner) evictFiles(t Target, opts Options) (Result, bool) {

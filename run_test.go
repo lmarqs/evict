@@ -122,6 +122,9 @@ name = "no-dir"
 path = "DIR/missing"
 prune_cmd = ["tidy"]
 [[target]]
+name = "relative"
+path = "relative-dir"
+[[target]]
 name = "last"
 path = "DIR/last-is-fine"
 max_size = "1MiB"
@@ -259,6 +262,42 @@ func TestRunOutput(t *testing.T) {
 				t.Errorf("output differs from %s\ngot:\n%s\nwant:\n%s", golden, got, want)
 			}
 		})
+	}
+}
+
+func TestRunRefusesHomeThroughALink(t *testing.T) {
+	f := newRunFixture(t)
+	home := filepath.Join(f.dir, "home")
+	kept := []string{filepath.Join(home, "notes"), filepath.Join(home, "Documents", "letter")}
+	for _, path := range kept {
+		writeFile(t, path, "0123456789", 0o644)
+	}
+	link := filepath.Join(f.dir, "link")
+	if err := os.Symlink(home, link); err != nil {
+		t.Fatal(err)
+	}
+
+	targets := []string{link}
+	// A file system that ignores case, as on macOS, has a second name for the same directory.
+	otherCase := filepath.Join(f.dir, "HOME")
+	if a, err := os.Stat(home); err != nil {
+		t.Fatal(err)
+	} else if b, err := os.Stat(otherCase); err == nil && os.SameFile(a, b) {
+		targets = append(targets, otherCase)
+	}
+
+	for _, target := range targets {
+		config := filepath.Join(f.dir, "home.toml")
+		writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"home\"\npath = %q\nmax_size = \"1B\"\n", target), 0o644)
+		code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
+		if code != 1 || !strings.Contains(out, "refused: ") {
+			t.Errorf("%s: exit %d, want 1 and a refusal: %s", target, code, out)
+		}
+		for _, path := range kept {
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("%s: %v", target, err)
+			}
+		}
 	}
 }
 
