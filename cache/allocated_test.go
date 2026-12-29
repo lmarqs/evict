@@ -170,3 +170,36 @@ func TestPruneAllocated(t *testing.T) {
 		t.Errorf("stat: %v, want it gone", err)
 	}
 }
+
+// The kernel resolves home/link/.. to the parent of the link's target, and filepath.Clean to home.
+func TestDotDotAfterALink(t *testing.T) {
+	root := t.TempDir()
+	spelled, reached := filepath.Join(root, "home", "docs", "f"), filepath.Join(root, "elsewhere", "docs", "f")
+	old := time.Now().Add(-10 * time.Hour)
+	writeSizedFile(t, spelled, 100, old)
+	writeSizedFile(t, reached, 7, old)
+	if err := os.Mkdir(filepath.Join(root, "elsewhere", "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "elsewhere", "sub"), filepath.Join(root, "home", "link")); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "home", "link") + "/../docs"
+
+	full, totals := allScanners(t)
+	maps.Copy(full, totals)
+	for name, scan := range full {
+		if res, err := scan(dir); err != nil || res.TotalBytes != 7 {
+			t.Errorf("%s: %d bytes, %v, want the 7 of %s", name, res.TotalBytes, err, reached)
+		}
+	}
+	if out, err := Prune(PruneInput{Dir: dir, MaxAge: time.Hour}); err != nil || out.RemovedFiles != 1 {
+		t.Errorf("got %+v, %v, want one file removed", out, err)
+	}
+	if _, err := os.Stat(reached); !os.IsNotExist(err) {
+		t.Errorf("stat %v, want the file below the path gone", err)
+	}
+	if _, err := os.Stat(spelled); err != nil {
+		t.Errorf("a file outside the path: %v", err)
+	}
+}

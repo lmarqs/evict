@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/alexrios/evict/internal/eviction"
@@ -99,8 +100,13 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 			rootErrs[i] = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
 			continue
 		}
+		root, err := walkRoot(dir)
+		if err != nil {
+			rootErrs[i] = err
+			continue
+		}
 		results[i].Exists = true
-		queue = append(queue, dirTask{rootIdx: i, dir: filepath.Clean(dir)})
+		queue = append(queue, dirTask{rootIdx: i, dir: root})
 	}
 	if len(queue) == 0 {
 		return results, rootErrs
@@ -252,6 +258,22 @@ func Scan(dir string) (ScanResult, error) {
 	return scanPortable(dir)
 }
 
+// walkRoot returns the clean path of the directory that dir leads to. It resolves a link at the end, where a walk would
+// stop, and a "..", which filepath.Clean would take from the link before it instead of from the link's target.
+func walkRoot(dir string) (string, error) {
+	clean := filepath.Clean(dir)
+	info, err := os.Lstat(clean)
+	isLink := err == nil && info.Mode()&fs.ModeSymlink != 0
+	if !isLink && !slices.Contains(strings.Split(dir, "/"), "..") {
+		return clean, nil
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve symlink %s: %w", dir, err)
+	}
+	return resolved, nil
+}
+
 // scanPortable is Scan where no scanner is written for the system.
 func scanPortable(dir string) (ScanResult, error) {
 	info, err := os.Stat(dir)
@@ -265,21 +287,14 @@ func scanPortable(dir string) (ScanResult, error) {
 		return ScanResult{}, fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
 	}
 
-	// filepath.WalkDir uses Lstat on the root, so it stops immediately when dir itself
-	// is a symlink to a directory. Resolve only the root symlink while keeping
-	// symlink-skipping semantics for entries underneath it.
-	walkRoot := dir
-	if li, lerr := os.Lstat(dir); lerr == nil && li.Mode()&fs.ModeSymlink != 0 {
-		resolved, rerr := filepath.EvalSymlinks(dir)
-		if rerr != nil {
-			return ScanResult{}, fmt.Errorf("resolve symlink %s: %w", dir, rerr)
-		}
-		walkRoot = resolved
+	root, err := walkRoot(dir)
+	if err != nil {
+		return ScanResult{}, err
 	}
 
-	res := ScanResult{Dir: dir, Exists: true, root: walkRoot}
+	res := ScanResult{Dir: dir, Exists: true, root: root}
 	seen := make(map[fileID]struct{})
-	err = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if errors.Is(walkErr, os.ErrPermission) || errors.Is(walkErr, os.ErrNotExist) {
 				return nil

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"runtime"
 	"sync"
 	"syscall"
@@ -119,20 +118,14 @@ func walkLinux(dirs []string, collectFiles, uring bool) ([]ScanResult, []error) 
 			rootErrs[i] = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
 			continue
 		}
-		walkRoot := filepath.Clean(dir)
-		if collectFiles {
-			if li, lerr := os.Lstat(walkRoot); lerr == nil && li.Mode()&fs.ModeSymlink != 0 {
-				resolved, rerr := filepath.EvalSymlinks(walkRoot)
-				if rerr != nil {
-					rootErrs[i] = fmt.Errorf("resolve symlink %s: %w", dir, rerr)
-					continue
-				}
-				walkRoot = filepath.Clean(resolved)
-			}
+		root, err := walkRoot(dir)
+		if err != nil {
+			rootErrs[i] = err
+			continue
 		}
 		results[i].Exists = true
-		results[i].root = walkRoot
-		queue = append(queue, rootTask{rootIdx: i, dir: walkRoot, isRoot: true})
+		results[i].root = root
+		queue = append(queue, rootTask{rootIdx: i, dir: root, isRoot: true})
 	}
 	if len(queue) == 0 {
 		return results, rootErrs
