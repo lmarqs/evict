@@ -48,11 +48,12 @@ Always:
 - Ship a behavior change with a test, and a bug fix with a test that failed before the fix.
 - Keep a change small and separate from others, so that upstream's changes still merge and ours can be offered to it.
 - Keep the module path `github.com/alexrios/evict`, which upstream's imports use.
-- Start commit messages with `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:` or `chore:`.
+- Start commit messages with `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:` or `chore:`. On `main`, `fix:`
+  and `feat:` publish a release. Give a breaking change a `BREAKING CHANGE:` footer too: a `!` alone publishes none.
 
 Ask first:
 
-- Before merging or pushing to `main`, pushing a `v*` tag, or opening anything on the upstream repository.
+- Before merging or pushing to `main`, or opening anything on the upstream repository.
 - Before adding a Go dependency.
 
 Never:
@@ -60,4 +61,5 @@ Never:
 - Run `evict run` without `--dry-run`, `evict doctor --fix` or `evict tui` against a real home directory. Set `HOME`,
   the `XDG_*_HOME` variables, `GOCACHE` and `GOMODCACHE` to a temporary directory, and pass `--config`.
 - Edit `cook.lock`, or the keys and sections it lists, by hand. Cook the recipe again.
+- Make or push a `v*` tag, or run `mise run release`: CI alone makes the tags and the releases.
 - Commit secrets, or details of a private machine: this repository is public.
