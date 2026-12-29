@@ -223,7 +223,7 @@ prune_env = { GOMODCACHE = "/home/alice/go/pkg/mod" }
 
 The command gets the variables of `prune_env` besides those of `evict`, and they win. Their values, like the arguments in `prune_cmd`, are used as written: `~` and `$HOME` mean nothing there. `prune_env` without a `prune_cmd` is an error.
 
-`evict init` writes the commands of `go`, `uv` and `pnpm` this way. `pnpm store prune` also clears pnpm's own metadata cache, outside the store.
+`evict init` writes the commands of `go`, `uv` and `pnpm` this way. `pnpm store prune` also deletes the package metadata and the old `pnpm dlx` downloads in pnpm's cache directory, which is not the store.
 
 ### What a size counts
 
