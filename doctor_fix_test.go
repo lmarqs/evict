@@ -180,3 +180,29 @@ func TestDoctorFixCountsAllocatedDiskSpace(t *testing.T) {
 		}
 	}
 }
+
+// The cache shrank since the snapshot, so that only the index still has it over its limit.
+func TestDoctorFixForgetsTheOldSizeOfACacheItLeaves(t *testing.T) {
+	for _, command := range []string{"", "tidy"} {
+		t.Run("command "+command, func(t *testing.T) {
+			f := newRunFixture(t)
+			config := fixConfig(t, f, "", fixTarget{name: "shrunk", dir: "shrunk", maxSize: "10B", command: command})
+			file := filepath.Join(f.dir, "shrunk", "x")
+			doctorCached := func() (int, string) {
+				return combinedOutput(t, func() int { return cmdDoctor([]string{"--cached", "--config", config}) })
+			}
+
+			writeFile(t, file, strings.Repeat("x", 16), 0o644)
+			if code, out := doctorCached(); code != 1 || !strings.Contains(out, "is 16 B (limit 10 B)") {
+				t.Fatalf("exit %d, want 1 and a warning at 16 B: %s", code, out)
+			}
+			writeFile(t, file, strings.Repeat("x", 5), 0o644)
+			if code, report := doctorFix(t, config); code != 0 || len(report.Fixes) != 0 {
+				t.Errorf("exit %d, %+v, want 0 and no fix", code, report)
+			}
+			if code, out := doctorCached(); code != 0 || !strings.Contains(out, "is 5 B (limit 10 B)") {
+				t.Errorf("exit %d, want 0 and 5 B: %s", code, out)
+			}
+		})
+	}
+}

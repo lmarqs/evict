@@ -327,22 +327,22 @@ func TestRunFix(t *testing.T) {
 		log     []string
 		errs    []bool // of each result
 	}{
-		"files, over":            {[]Target{files("/over")}, []string{evicts, "record /over 5"}, []bool{false}},
-		"files, at the limit":    {[]Target{files("/at")}, nil, nil},
-		"files, broken":          {[]Target{files("/broken")}, nil, nil},
-		"files, refused":         {[]Target{files("/home")}, nil, []bool{true}},
-		"files, refused, under":  {[]Target{files("/home/u")}, nil, nil},
-		"native, over":           {[]Target{native("/over")}, []string{starts, "forget /over"}, []bool{false}},
-		"native, at the limit":   {[]Target{native("/at")}, nil, nil},
-		"native, no limit":       {[]Target{unlimited}, nil, nil},
-		"native, missing":        {[]Target{native("/missing")}, nil, nil},
-		"native, broken":         {[]Target{native("/broken")}, nil, []bool{true}},
-		"native, refused, under": {[]Target{native("/home/u")}, nil, []bool{true}},
-		"native, no binary":      {[]Target{missingBinary}, []string{"run absent", "forget /over"}, []bool{true}},
-		"shared":                 {[]Target{native("/over"), native("/over2")}, []string{starts, "forget /over", "forget /over2"}, []bool{false}},
-		"shared, refused first":  {[]Target{native("/home"), native("/over")}, []string{starts, "forget /over"}, []bool{true, false}},
-		"shared, refused last":   {[]Target{native("/over"), native("/home")}, []string{starts, "forget /over"}, []bool{false, true}},
-		"shared, under first":    {[]Target{native("/at"), native("/over")}, []string{starts, "forget /over"}, []bool{false}},
+		"files, over":            {[]Target{files("/over")}, []string{"forget /over", evicts, "record /over 5"}, []bool{false}},
+		"files, at the limit":    {[]Target{files("/at")}, []string{"forget /at"}, nil},
+		"files, broken":          {[]Target{files("/broken")}, []string{"forget /broken"}, nil},
+		"files, refused":         {[]Target{files("/home")}, []string{"forget /home"}, []bool{true}},
+		"files, refused, under":  {[]Target{files("/home/u")}, []string{"forget /home/u"}, nil},
+		"native, over":           {[]Target{native("/over")}, []string{"forget /over", starts, "forget /over"}, []bool{false}},
+		"native, at the limit":   {[]Target{native("/at")}, []string{"forget /at"}, nil},
+		"native, no limit":       {[]Target{unlimited}, []string{"forget /over"}, nil},
+		"native, missing":        {[]Target{native("/missing")}, []string{"forget /missing"}, nil},
+		"native, broken":         {[]Target{native("/broken")}, []string{"forget /broken"}, []bool{true}},
+		"native, refused, under": {[]Target{native("/home/u")}, []string{"forget /home/u"}, []bool{true}},
+		"native, no binary":      {[]Target{missingBinary}, []string{"forget /over", "run absent", "forget /over"}, []bool{true}},
+		"shared":                 {[]Target{native("/over"), native("/over2")}, []string{"forget /over", starts, "forget /over", "forget /over2"}, []bool{false}},
+		"shared, refused first":  {[]Target{native("/home"), native("/over")}, []string{"forget /home", "forget /over", starts, "forget /over"}, []bool{true, false}},
+		"shared, refused last":   {[]Target{native("/over"), native("/home")}, []string{"forget /over", starts, "forget /over", "forget /home"}, []bool{false, true}},
+		"shared, under first":    {[]Target{native("/at"), native("/over")}, []string{"forget /at", "forget /over", starts, "forget /over"}, []bool{false}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakes{

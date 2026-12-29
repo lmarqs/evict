@@ -79,7 +79,11 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 	var started [][]string
 	for _, t := range targets {
 		// A scan takes time, and the check has to come right before the command.
-		due := !opts.Fix || r.overLimit(t)
+		due := true
+		if opts.Fix {
+			due = r.overLimit(t)
+			r.Index.Forget(t.Dir) // the entry may hold an older size
+		}
 		if !due && !t.IsNative() {
 			continue
 		}
@@ -92,7 +96,6 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 			continue
 		}
 		if opts.Fix && slices.ContainsFunc(started, func(command []string) bool { return slices.Equal(command, t.PruneCmd) }) {
-			r.Index.Forget(t.Dir)
 			continue
 		}
 		if !due {
