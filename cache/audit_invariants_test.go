@@ -283,7 +283,7 @@ func TestRegression_LargeDirCheckptr(t *testing.T) {
 
 // Regression #13: Trailing slash on root dir must not emit double slashes.
 func TestRegression_TrailingSlashPath(t *testing.T) {
-	dir := t.TempDir()
+	dir := realTempDir(t)
 	writeSizedFile(t, filepath.Join(dir, "f.bin"), 10, time.Now())
 	res, err := Scan(dir + string(filepath.Separator))
 	if err != nil {

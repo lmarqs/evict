@@ -52,7 +52,7 @@ func allScanners(t *testing.T) (full, totals map[string]scanner) {
 }
 
 func TestScannersRecordWhichFileItIs(t *testing.T) {
-	dir := t.TempDir()
+	dir := realTempDir(t)
 	alone, linked := filepath.Join(dir, "alone"), filepath.Join(dir, "sub", "linked")
 	writeSizedFile(t, alone, 10, time.Now().Add(-time.Hour))
 	writeSizedFile(t, linked, 20, time.Now().Add(-2*time.Hour))

@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/alexrios/evict/internal/eviction"
@@ -258,20 +257,14 @@ func Scan(dir string) (ScanResult, error) {
 	return scanPortable(dir)
 }
 
-// walkRoot returns the clean path of the directory that dir leads to. It resolves a link at the end, where a walk would
-// stop, and a "..", which filepath.Clean would take from the link before it instead of from the link's target.
+// walkRoot returns the path of the directory that dir leads to, without links, so that a link that changes after the scan
+// does not lead the deletion elsewhere.
 func walkRoot(dir string) (string, error) {
-	clean := filepath.Clean(dir)
-	info, err := os.Lstat(clean)
-	isLink := err == nil && info.Mode()&fs.ModeSymlink != 0
-	if !isLink && !slices.Contains(strings.Split(dir, "/"), "..") {
-		return clean, nil
-	}
-	resolved, err := filepath.EvalSymlinks(dir)
+	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return "", fmt.Errorf("resolve symlink %s: %w", dir, err)
+		return "", fmt.Errorf("resolve %s: %w", dir, err)
 	}
-	return resolved, nil
+	return root, nil
 }
 
 // scanPortable is Scan where no scanner is written for the system.

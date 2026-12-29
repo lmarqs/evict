@@ -23,6 +23,16 @@ func writeSizedFile(t *testing.T, path string, size int, modTime time.Time) {
 	}
 }
 
+// realTempDir is t.TempDir as a scan names it: on macOS, that lies behind a link.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestPruneByAgeAndSizeLRU(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
@@ -232,7 +242,7 @@ func TestPruneNamesTheWholePathInAnError(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root deletes in a read-only directory")
 	}
-	dir := t.TempDir()
+	dir := realTempDir(t)
 	sub := filepath.Join(dir, "sub")
 	writeSizedFile(t, filepath.Join(sub, "f"), 100, time.Now().Add(-10*time.Hour))
 	if err := os.Chmod(sub, 0o555); err != nil {
@@ -262,6 +272,52 @@ func TestPruneThroughALinkAtTheTop(t *testing.T) {
 		if _, err := os.Lstat(file); !os.IsNotExist(err) {
 			t.Errorf("%s: lstat afterwards: %v, want it gone", dir, err)
 		}
+	}
+}
+
+func TestALinkThatChangesAfterTheScan(t *testing.T) {
+	for name, scan := range map[string]func(string) (ScanResult, error){"Scan": Scan, "scanPortable": scanPortable} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			scanned, other := filepath.Join(root, "a", "cache", "f"), filepath.Join(root, "b", "cache", "f")
+			writeSizedFile(t, scanned, 100, time.Now().Add(-10*time.Hour))
+			if err := os.MkdirAll(filepath.Dir(other), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Link(scanned, other); err != nil { // the same file, so only its directory tells them apart
+				t.Fatal(err)
+			}
+			link := filepath.Join(root, "link")
+			if err := os.Symlink("a", link); err != nil {
+				t.Fatal(err)
+			}
+
+			res, err := scan(filepath.Join(link, "cache"))
+			if err != nil || len(res.Files) != 1 {
+				t.Fatalf("scan: %+v, %v", res, err)
+			}
+			if err := os.Remove(link); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("b", link); err != nil {
+				t.Fatal(err)
+			}
+			d, err := openDeleter(res.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.close()
+
+			if err := d.remove(res.Files[0]); err != nil {
+				t.Error(err)
+			}
+			if _, err := os.Lstat(scanned); !os.IsNotExist(err) {
+				t.Errorf("the scanned file: %v, want it gone", err)
+			}
+			if _, err := os.Lstat(other); err != nil {
+				t.Errorf("the file in the other directory: %v", err)
+			}
+		})
 	}
 }
 
