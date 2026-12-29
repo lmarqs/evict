@@ -45,7 +45,7 @@ type Finding struct {
 	Status     Status
 	Message    string
 	Suggestion string
-	FixCmd     []string // optional executable command applied by `doctor --fix`
+	FixCmd     []string // optional command that fixes the finding; `doctor --fix` does the same for its cache alone
 }
 
 // DefaultChecks returns the built-in diagnostic checks for the current OS.
