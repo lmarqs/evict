@@ -82,8 +82,8 @@ func (f *fakes) Evict(dir string, limits Limits, dryRun bool) (Outcome, error) {
 
 func (f *fakes) Installed(name string) bool { return slices.Contains(f.installed, name) }
 
-func (f *fakes) Run(command []string) error {
-	f.logf("run %s", strings.Join(command, " "))
+func (f *fakes) Run(command []string, env map[string]string) error {
+	f.logf("run %s", ShellLine(Target{PruneCmd: command, PruneEnv: env}.Command()))
 	if command[0] == f.fails {
 		return errBroken
 	}

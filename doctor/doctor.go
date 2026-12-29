@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/alexrios/evict/cache"
+	"github.com/alexrios/evict/internal/eviction"
 	"github.com/alexrios/evict/paths"
 )
 
@@ -113,8 +114,8 @@ func CheckTarget(t paths.Target, scan cache.ScanResult, err error) (Finding, boo
 		suggestion := "run: evict run"
 		fixCmd := []string{"evict", "run"}
 		if len(t.PruneCmd) > 0 {
-			suggestion = "run: " + strings.Join(t.PruneCmd, " ")
-			fixCmd = slices.Clone(t.PruneCmd)
+			suggestion = "run: " + eviction.ShellLine(t.Command())
+			fixCmd = slices.Clone(t.Command())
 		}
 		return Finding{
 			Name:       "cache:" + t.Name,

@@ -170,7 +170,7 @@ func (m *model) triggerPrune(dryRun bool) limoni.UpdateResult {
 
 // describe is the status line after pruning t; ran is false when there was nothing to do.
 func describe(t paths.Target, r eviction.Result, ran, dryRun bool) string {
-	command := strings.Join(r.Command, " ")
+	command := eviction.ShellLine(r.Command)
 	reclaimed := fmt.Sprintf("%s (%d files)", doctor.FormatBytes(r.Outcome.ReclaimedBytes), r.Outcome.RemovedFiles)
 	switch {
 	case !ran:

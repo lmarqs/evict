@@ -18,7 +18,8 @@ type Target struct {
 	MaxAge    time.Duration
 	MinAge    time.Duration // files used more recently are never deleted; 0 means none
 	MaxBytes  int64
-	PruneCmd  []string // optional native prune command (e.g. uv cache prune)
+	PruneCmd  []string          // optional native prune command (e.g. uv cache prune)
+	PruneEnv  map[string]string // variables that PruneCmd gets over those of evict
 	Note      string
 	IsDirOnly bool // true if Dir is inspected/reported but not file-evicted directly
 }

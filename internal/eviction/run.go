@@ -30,7 +30,8 @@ type Caches interface {
 // Commands runs the native prune commands.
 type Commands interface {
 	Installed(name string) bool
-	Run(command []string) error
+	// Run starts command with the variables of env over those of evict.
+	Run(command []string, env map[string]string) error
 }
 
 // Index remembers the size of each cache between runs.
@@ -66,7 +67,7 @@ type Options struct {
 // Result says what a run did to one target.
 type Result struct {
 	Target  Target
-	Command []string // the native command that ran, or would run
+	Command []string // the native command that ran, or would run, with its variables
 	Outcome Outcome  // of evicting files; empty for a native target
 	Err     error
 }
@@ -95,7 +96,7 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 		if !exists {
 			continue
 		}
-		if opts.Fix && slices.ContainsFunc(started, func(command []string) bool { return slices.Equal(command, t.PruneCmd) }) {
+		if opts.Fix && slices.ContainsFunc(started, func(command []string) bool { return slices.Equal(command, t.Command()) }) {
 			continue
 		}
 		if !due {
@@ -104,7 +105,7 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 		run := r.evictFiles
 		if t.IsDirOnly {
 			run = r.runNative
-			started = append(started, t.PruneCmd)
+			started = append(started, t.Command())
 		}
 		if result, ok := run(t, dir, opts); ok {
 			results = append(results, result)
@@ -232,12 +233,12 @@ func (r Runner) runNative(t Target, dir string, opts Options) (Result, bool) {
 		return Result{}, false
 	}
 
-	result := Result{Target: t, Command: t.PruneCmd}
+	result := Result{Target: t, Command: t.Command()}
 	r.Started(result)
 	if opts.DryRun {
 		return result, true
 	}
-	if result.Err = r.Commands.Run(t.PruneCmd); result.Err != nil {
+	if result.Err = r.Commands.Run(t.PruneCmd, t.PruneEnv); result.Err != nil {
 		r.finish(result)
 		r.Index.Forget(t.Dir)
 		return result, true

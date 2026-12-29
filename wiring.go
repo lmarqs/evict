@@ -92,8 +92,12 @@ func (processes) Installed(name string) bool {
 	return err == nil
 }
 
-func (p processes) Run(command []string) error {
+func (p processes) Run(command []string, env map[string]string) error {
 	cmd := exec.Command(command[0], command[1:]...)
+	cmd.Env = os.Environ()
+	for name, value := range env {
+		cmd.Env = append(cmd.Env, name+"="+value) // the last one of a name wins
+	}
 	cmd.Stdout = p.stdout
 	cmd.Stderr = p.stderr
 	return cmd.Run()

@@ -324,7 +324,7 @@ func newRunItemJSON(r eviction.Result) runItemJSON {
 		AfterBytes:     r.Outcome.AfterBytes,
 		ReclaimedBytes: r.Outcome.ReclaimedBytes,
 		RemovedFiles:   r.Outcome.RemovedFiles,
-		Command:        strings.Join(r.Command, " "),
+		Command:        eviction.ShellLine(r.Command),
 	}
 	if r.Target.IsDirOnly {
 		item.Mode = "native"
@@ -336,7 +336,7 @@ func newRunItemJSON(r eviction.Result) runItemJSON {
 }
 
 func printStarted(r eviction.Result, dryRun bool) {
-	command := strings.Join(r.Command, " ")
+	command := eviction.ShellLine(r.Command)
 	if dryRun {
 		fmt.Printf("[DRY]  %-10s would run: %s\n", r.Target.Name, command)
 		return
@@ -520,7 +520,7 @@ func newDoctorFixResultJSON(r eviction.Result, cfgPath string) doctorFixResultJS
 			command = append(command, "--config", cfgPath)
 		}
 	}
-	fix := doctorFixResultJSON{Name: "cache:" + r.Target.Name, Command: strings.Join(command, " "), OK: r.Err == nil}
+	fix := doctorFixResultJSON{Name: "cache:" + r.Target.Name, Command: eviction.ShellLine(command), OK: r.Err == nil}
 	if r.Err != nil {
 		fix.Error = r.Err.Error()
 	}
