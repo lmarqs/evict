@@ -79,8 +79,8 @@ that the service skips or fails on. Compare the two lists. A program named by it
 
 These messages point to the setup:
 
-- `evict: parse /etc/evict/config.toml: …`: the settings have a mistake, such as a `max_size` without a unit, and no
-  cache was trimmed.
+- `evict: parse /etc/evict/config.toml: …`: the settings have a mistake, such as an unknown key, and no cache was
+  trimmed.
 - `read-only file system`: the settings name a directory that the service cannot write in. The next section allows one.
 - `evict not started: … is not mounted read-only`: the check before each run did not find the user's home mounted
   read-only, so evict could have run unconfined; nothing was trimmed. In some containers systemd cannot mount it so: run

@@ -282,7 +282,7 @@ func newTarget(tc TargetConfig) (paths.Target, error) {
 		}
 	}
 	if tc.MaxSize != "" {
-		if t.MaxBytes, err = parseMaxSize(tc.MaxSize); err != nil {
+		if t.MaxBytes, err = ParseBytes(tc.MaxSize); err != nil {
 			return fail("max_size", err)
 		}
 	}
@@ -394,12 +394,4 @@ func ParseBytes(s string) (int64, error) {
 		return 0, fmt.Errorf("byte size overflows int64: %q", s)
 	}
 	return int64(total), nil
-}
-
-// parseMaxSize refuses a number without a unit, because a limit of 60 bytes instead of 60 GiB empties the cache.
-func parseMaxSize(s string) (int64, error) {
-	if n, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil && n != 0 {
-		return 0, fmt.Errorf("%q has no unit, such as GiB", s)
-	}
-	return ParseBytes(s)
 }

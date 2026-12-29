@@ -28,7 +28,7 @@ func TestParseDurationAndBytes(t *testing.T) {
 	}
 }
 
-func TestParseRefusesRiskyTargets(t *testing.T) {
+func TestParsePathAndMaxSize(t *testing.T) {
 	t.Setenv("EVICT_SET", "/set")
 	t.Setenv("EVICT_EMPTY", "")
 	t.Setenv("HOME", "/home/u")
@@ -52,7 +52,8 @@ func TestParseRefusesRiskyTargets(t *testing.T) {
 		{`path = "/a/${"`, `target "t" path: malformed variable in "/a/${"`},
 		{`path = "/${EVICT_SET/x"`, `target "t" path: malformed variable in "/${EVICT_SET/x"`},
 		{`path = "$EVICT_SET/${EVICT_SET}/${x"`, `target "t" path: malformed variable in "$EVICT_SET/${EVICT_SET}/${x"`},
-		{`max_size = "60"`, `target "t" max_size: "60" has no unit, such as GiB`},
+		{`max_size = "GiB"`, `target "t" max_size: invalid byte size "GiB"`},
+		{`max_size = "-1"`, `target "t" max_size: invalid byte size "-1"`},
 	} {
 		if _, err := parse(tc.line); err == nil || !strings.Contains(err.Error(), tc.err) {
 			t.Errorf("%s: error %v, want %s", tc.line, err, tc.err)
@@ -73,6 +74,8 @@ func TestParseRefusesRiskyTargets(t *testing.T) {
 		{`path = "~/link/../docs"`, "/home/u/link/../docs", 0},
 		{`max_size = "0"`, "/t", 0},
 		{`max_size = "60B"`, "/t", 60},
+		{`max_size = "60"`, "/t", 60},
+		{`max_size = " 1.5 "`, "/t", 1},
 	} {
 		if got, err := parse(tc.line); err != nil || got.Dir != tc.dir || got.MaxBytes != tc.bytes {
 			t.Errorf("%s: got %+v, %v, want path %s and %d bytes", tc.line, got, err, tc.dir, tc.bytes)
