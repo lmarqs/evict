@@ -79,15 +79,6 @@ func TestLoadAddsNothing(t *testing.T) {
 	}
 }
 
-func TestParseRefusesTheModeKey(t *testing.T) {
-	for _, mode := range []string{"merge", "replace"} {
-		_, err := Parse([]byte("mode = \""+mode+"\"\n"), "test.toml")
-		if err == nil || !strings.Contains(err.Error(), "unknown config key(s): [mode]") || !strings.Contains(err.Error(), "evict init") {
-			t.Errorf("%s: error %v, want an unknown key and what to do", mode, err)
-		}
-	}
-}
-
 func TestParseRefusesAnIncompleteEntry(t *testing.T) {
 	for config, want := range map[string]string{
 		"[[target]]\nname = \"go-build\"\nmax_size = \"5GiB\"\n": `target "go-build" missing required field "path"`,

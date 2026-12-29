@@ -52,8 +52,8 @@ func TestCommandsRefuseAConfiguration(t *testing.T) {
 		config string
 		want   []string
 	}{
-		"mode":    {"mode = \"merge\"\n[[target]]\nname = \"go-build\"\nmax_size = \"5GiB\"\n", []string{"[mode]", "evict init"}},
-		"no path": {"[[target]]\nname = \"go-build\"\nmax_size = \"5GiB\"\n", []string{`"go-build"`, `"path"`, "evict init"}},
+		"mode":    {"mode = \"merge\"\n[[target]]\nname = \"go-build\"\nmax_size = \"5GiB\"\n", []string{"unknown config key(s): [mode]\n"}},
+		"no path": {"[[target]]\nname = \"go-build\"\nmax_size = \"5GiB\"\n", []string{"target \"go-build\" missing required field \"path\"\n"}},
 	} {
 		for command, run := range needConfig {
 			home := newHome(t)

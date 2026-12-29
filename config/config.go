@@ -168,11 +168,7 @@ func ParseInto(base Resolved, data []byte, sourcePath string) (Resolved, error) 
 		return Resolved{}, fmt.Errorf("parse %s: %w", sourcePath, err)
 	}
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
-		err := fmt.Errorf("parse %s: unknown config key(s): %v", sourcePath, undecoded)
-		if slices.ContainsFunc(undecoded, func(key toml.Key) bool { return key.String() == "mode" }) {
-			err = fmt.Errorf("%w; delete the mode line and list every cache you want trimmed: %s", err, initHint)
-		}
-		return Resolved{}, err
+		return Resolved{}, fmt.Errorf("parse %s: unknown config key(s): %v", sourcePath, undecoded)
 	}
 	res, err := base.add(cfg, sourcePath)
 	if err != nil {
@@ -180,9 +176,6 @@ func ParseInto(base Resolved, data []byte, sourcePath string) (Resolved, error) 
 	}
 	return res, nil
 }
-
-// initHint is for a file that relied on the built-in caches.
-const initHint = `"evict init --config FILE" writes a file with all built-in caches and their paths to copy from`
 
 // add returns r with the entries of cfg, which sourcePath holds.
 func (r Resolved) add(cfg File, sourcePath string) (Resolved, error) {
@@ -265,7 +258,7 @@ func newTarget(tc TargetConfig) (paths.Target, error) {
 		return paths.Target{}, fmt.Errorf("%s %s: %w", targetEntry(t.Name), field, err)
 	}
 	if tc.Path == "" {
-		return paths.Target{}, fmt.Errorf("%s missing required field \"path\"; %s", targetEntry(t.Name), initHint)
+		return paths.Target{}, fmt.Errorf("%s missing required field \"path\"", targetEntry(t.Name))
 	}
 	var err error
 	if t.Dir, err = expandPath(tc.Path); err != nil {
