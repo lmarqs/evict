@@ -63,7 +63,7 @@ Usage:
   evict doctor [--json] [--fresh] [--cached] [--fix] [--config path]  Audit policies and optionally apply fixes
   evict tui [--config path]                                   Launch the interactive Limoni terminal UI
   evict daemon [run|status|stop] [--config path]              Run or query the live Linux cache-index daemon
-  evict init [--force]                                        Write a starter TOML config file
+  evict init [--force] [--config path]                        Write the configuration that the other commands need
   evict version                                               Print version and exit
 
 Flags for "run":
@@ -646,15 +646,20 @@ func cmdInit(args []string) int {
 			return 1
 		}
 	}
+	content, err := config.DefaultTOML()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "evict: nothing written: %v\n", err)
+		return 1
+	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "evict: %v\n", err)
 		return 1
 	}
-	if err := os.WriteFile(target, []byte(config.DefaultTOML()), 0o644); err != nil {
+	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
 		fmt.Fprintf(os.Stderr, "evict: %v\n", err)
 		return 1
 	}
-	fmt.Printf("Wrote starter config to %s\n", target)
+	fmt.Printf("Wrote the configuration to %s\n", target)
 	return 0
 }
 

@@ -22,37 +22,37 @@ import (
 
 // File represents the root TOML configuration structure.
 type File struct {
-	Mode    string         `toml:"mode"` // "merge" (default) or "replace"
-	Size    string         `toml:"size"` // "apparent" (default) or "allocated"
-	Targets []TargetConfig `toml:"target"`
-	Checks  []CheckConfig  `toml:"check"`
+	Mode    string         `toml:"mode,omitempty"` // "merge" (default) or "replace"
+	Size    string         `toml:"size,omitempty"` // "apparent" (default) or "allocated"
+	Targets []TargetConfig `toml:"target,omitempty"`
+	Checks  []CheckConfig  `toml:"check,omitempty"`
 }
 
 // TargetConfig declares a custom or overridden cache eviction target.
 type TargetConfig struct {
-	Name     string   `toml:"name"`
-	Category string   `toml:"category"`
-	Path     string   `toml:"path"`
-	OS       string   `toml:"os"` // optional: "linux" | "darwin"
-	MaxAge   string   `toml:"max_age"`
-	MinAge   string   `toml:"min_age"`
-	MaxSize  string   `toml:"max_size"`
-	PruneCmd []string `toml:"prune_cmd"`
-	Note     string   `toml:"note"`
-	Disabled bool     `toml:"disabled"`
+	Name     string   `toml:"name,omitempty"`
+	Category string   `toml:"category,omitempty"`
+	Path     string   `toml:"path,omitempty"`
+	OS       string   `toml:"os,omitempty"` // optional: "linux" | "darwin"
+	MaxAge   string   `toml:"max_age,omitempty"`
+	MinAge   string   `toml:"min_age,omitempty"`
+	MaxSize  string   `toml:"max_size,omitempty"`
+	PruneCmd []string `toml:"prune_cmd,omitempty"`
+	Note     string   `toml:"note,omitempty"`
+	Disabled bool     `toml:"disabled,omitempty"`
 }
 
 // CheckConfig declares a doctor diagnostic check.
 type CheckConfig struct {
-	Name       string   `toml:"name"`
-	Type       string   `toml:"type"` // "journald" | "docker" | "env" | "command"
-	OS         string   `toml:"os"`   // optional: "linux" | "darwin"
-	Enabled    *bool    `toml:"enabled"`
-	Var        string   `toml:"var"`         // for type="env"
-	Cmd        []string `toml:"cmd"`         // for type="command"
-	ExpectExit *int     `toml:"expect_exit"` // for type="command" (default 0)
-	Message    string   `toml:"message"`
-	Suggestion string   `toml:"suggestion"`
+	Name       string   `toml:"name,omitempty"`
+	Type       string   `toml:"type,omitempty"` // "journald" | "docker" | "env" | "command"
+	OS         string   `toml:"os,omitempty"`   // optional: "linux" | "darwin"
+	Enabled    *bool    `toml:"enabled,omitempty"`
+	Var        string   `toml:"var,omitempty"`         // for type="env"
+	Cmd        []string `toml:"cmd,omitempty"`         // for type="command"
+	ExpectExit *int     `toml:"expect_exit,omitempty"` // for type="command" (default 0)
+	Message    string   `toml:"message,omitempty"`
+	Suggestion string   `toml:"suggestion,omitempty"`
 }
 
 // Resolved holds the merged targets and checks ready for execution.
@@ -509,60 +509,4 @@ func parseMaxSize(s string) (int64, error) {
 		return 0, fmt.Errorf("%q has no unit, such as GiB", s)
 	}
 	return ParseBytes(s)
-}
-
-// DefaultTOML returns an annotated starter config.toml template.
-func DefaultTOML() string {
-	return `# evict configuration (~/.config/evict/config.toml on Linux, ~/Library/Application Support/evict/config.toml on macOS)
-# mode = "merge" extends/overrides built-in defaults; "replace" uses only entries listed here.
-mode = "merge"
-
-# What sizes and max_size count: "apparent" (default) is what the files hold, "allocated" the disk blocks they take,
-# after compression. Use "allocated" when a quota or a full disk is the reason to trim.
-# size = "allocated"
-
-# Example: override a built-in target cap
-# [[target]]
-# name = "go-build"
-# category = "go"
-# max_age = "14d"
-# max_size = "5GiB"
-
-# Example: add a custom cache target
-# [[target]]
-# name = "whisper"
-# category = "ml"
-# path = "~/.cache/whisper"
-# max_age = "60d"
-# max_size = "2GiB"
-# # A file used more recently than min_age stays, whatever max_age, --max-age and max_size say. "0" turns this off.
-# # Linux with relatime records a read only about once a day, so a file that is read but never written may look older
-# # than it is.
-# min_age = "2h" # the default
-
-# Example: add a custom target with native prune command
-# [[target]]
-# name = "brew"
-# category = "pkg"
-# os = "darwin"
-# path = "~/Library/Caches/Homebrew"
-# max_size = "2GiB"
-# prune_cmd = ["brew", "cleanup", "--prune=30"]
-
-# Built-in doctor checks can be disabled or tuned by name:
-# [[check]]
-# name = "journald"
-# type = "journald"
-# os = "linux"
-# enabled = true
-
-# Example: custom command check (fails with WARN when exit code != expect_exit)
-# [[check]]
-# name = "docker-build-cache"
-# type = "command"
-# cmd = ["docker", "info"]
-# expect_exit = 0
-# message = "docker daemon reachable"
-# suggestion = "start docker daemon"
-`
 }
