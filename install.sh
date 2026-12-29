@@ -101,7 +101,6 @@ tar -xzf "$WORKDIR/$ARCHIVE" -C "$WORKDIR"
 mkdir -p "$INSTALL_DIR"
 install -m 0755 "$WORKDIR/evict" "$INSTALL_DIR/evict"
 echo "Installed evict $TAG to $INSTALL_DIR/evict"
-echo "Run 'evict init' once to write its configuration; the other commands need it."
 
 case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
