@@ -1,10 +1,13 @@
 package cache
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/alexrios/evict/internal/eviction"
 )
 
 func writeSizedFile(t *testing.T, path string, size int, modTime time.Time) {
@@ -72,6 +75,81 @@ func TestPruneByAgeAndSizeLRU(t *testing.T) {
 	}
 	if _, err := os.Stat(newFile); err != nil {
 		t.Fatalf("expected newFile kept, got err=%v", err)
+	}
+}
+
+func TestRemoveFile(t *testing.T) {
+	old := time.Now().Add(-10 * time.Hour)
+	for name, tc := range map[string]struct {
+		change func(t *testing.T, path string)
+		err    error
+		gone   bool
+	}{
+		"unchanged": {
+			change: func(*testing.T, string) {},
+			gone:   true,
+		},
+		"written since the scan": {
+			change: func(t *testing.T, path string) {
+				if err := os.Chtimes(path, old, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			},
+			err: eviction.ErrInUse,
+		},
+		"replaced by a newer file": {
+			change: func(t *testing.T, path string) {
+				newer := filepath.Join(t.TempDir(), "newer")
+				writeSizedFile(t, newer, 100, time.Now())
+				if err := os.Rename(newer, path); err != nil {
+					t.Fatal(err)
+				}
+			},
+			err: eviction.ErrInUse,
+		},
+		"replaced by a symbolic link": {
+			change: func(t *testing.T, path string) {
+				target := filepath.Join(filepath.Dir(path), "target")
+				if err := os.Rename(path, target); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if _, err := os.Stat(target); err != nil {
+						t.Errorf("the link's target: %v", err)
+					}
+				})
+			},
+			err: eviction.ErrInUse,
+		},
+		"already gone": {
+			change: func(t *testing.T, path string) {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			},
+			gone: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeSizedFile(t, filepath.Join(dir, "f"), 100, old)
+			scan, err := Scan(dir)
+			if err != nil || len(scan.Files) != 1 {
+				t.Fatalf("scan: %+v, %v", scan, err)
+			}
+			f := scan.Files[0]
+			tc.change(t, f.Path)
+
+			if err := removeFile(f); !errors.Is(err, tc.err) {
+				t.Errorf("error %v, want %v", err, tc.err)
+			}
+			if _, err := os.Lstat(f.Path); os.IsNotExist(err) != tc.gone {
+				t.Errorf("lstat afterwards: %v, want gone=%v", err, tc.gone)
+			}
+		})
 	}
 }
 

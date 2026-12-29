@@ -69,6 +69,7 @@ func newRunFixture(t *testing.T) runFixture {
 [[target]]
 name = "files"
 path = "DIR/files"
+min_age = "0"
 max_age = "30d"
 max_size = "2000B"
 [[target]]

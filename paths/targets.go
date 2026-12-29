@@ -34,6 +34,7 @@ func DefaultTargets() []Target {
 		if t.Dir == "" {
 			return
 		}
+		t.MinAge = eviction.DefaultMinAge
 		targets = append(targets, t)
 	}
 

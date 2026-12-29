@@ -15,6 +15,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/alexrios/evict/internal/eviction"
 	"github.com/alexrios/evict/paths"
 )
 
@@ -32,6 +33,7 @@ type TargetConfig struct {
 	Path     string   `toml:"path"`
 	OS       string   `toml:"os"` // optional: "linux" | "darwin"
 	MaxAge   string   `toml:"max_age"`
+	MinAge   string   `toml:"min_age"`
 	MaxSize  string   `toml:"max_size"`
 	PruneCmd []string `toml:"prune_cmd"`
 	Note     string   `toml:"note"`
@@ -240,7 +242,7 @@ func mergeTargets(base []paths.Target, overrides []TargetConfig) ([]paths.Target
 			continue
 		}
 
-		t := paths.Target{Name: name}
+		t := paths.Target{Name: name, MinAge: eviction.DefaultMinAge}
 		if idx >= 0 {
 			t = out[idx]
 		}
@@ -260,6 +262,13 @@ func mergeTargets(base []paths.Target, overrides []TargetConfig) ([]paths.Target
 				return nil, fmt.Errorf("target %q max_age: %w", name, err)
 			}
 			t.MaxAge = d
+		}
+		if tc.MinAge != "" {
+			d, err := ParseDuration(tc.MinAge)
+			if err != nil {
+				return nil, fmt.Errorf("target %q min_age: %w", name, err)
+			}
+			t.MinAge = d
 		}
 		if tc.MaxSize != "" {
 			b, err := parseMaxSize(tc.MaxSize)
@@ -476,6 +485,10 @@ mode = "merge"
 # path = "~/.cache/whisper"
 # max_age = "60d"
 # max_size = "2GiB"
+# # A file used more recently than min_age stays, whatever max_age, --max-age and max_size say. "0" turns this off.
+# # Linux with relatime records a read only about once a day, so a file that is read but never written may look older
+# # than it is.
+# min_age = "2h" # the default
 
 # Example: add a custom target with native prune command
 # [[target]]

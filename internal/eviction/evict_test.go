@@ -51,11 +51,36 @@ func TestEvict(t *testing.T) {
 			limits:  Limits{MaxBytes: 100},
 			removed: []string{"link1", "link2"}, after: 100,
 		},
+		"a young file stays under both limits": {
+			files: []File{file("1h", 100, time.Hour), file("3h", 100, 3*time.Hour)}, total: 200,
+			limits:  Limits{MaxAge: 30 * time.Minute, MinAge: 2 * time.Hour, MaxBytes: 50},
+			removed: []string{"3h"}, after: 100,
+		},
+		"a file of exactly the minimum age goes": {
+			files: []File{file("2h", 100, 2*time.Hour)}, total: 100,
+			limits:  Limits{MinAge: 2 * time.Hour, MaxBytes: 50},
+			removed: []string{"2h"}, after: 0,
+		},
+		"a file from the future stays": {
+			files: []File{file("future", 100, -time.Hour)}, total: 100,
+			limits: Limits{MinAge: 2 * time.Hour, MaxBytes: 50},
+			after:  100,
+		},
+		"a file from the future goes without a minimum age": {
+			files: []File{file("future", 100, -time.Hour)}, total: 100,
+			limits:  Limits{MaxBytes: 50},
+			removed: []string{"future"}, after: 0,
+		},
+		"a cache of young files stays over its limit": {
+			files: []File{file("a", 100, time.Hour), file("b", 100, time.Hour)}, total: 200,
+			limits: Limits{MinAge: 2 * time.Hour, MaxBytes: 50},
+			after:  200,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var removed []string
-			got, err := Evict(slices.Clone(tc.files), tc.total, tc.limits, now, func(path string) error {
-				removed = append(removed, path)
+			got, err := Evict(slices.Clone(tc.files), tc.total, tc.limits, now, func(f File) error {
+				removed = append(removed, f.Path)
 				return nil
 			})
 			if err != nil {
@@ -77,11 +102,27 @@ func TestEvict(t *testing.T) {
 	}
 }
 
+func TestEvictKeepsWhatIsInUse(t *testing.T) {
+	files := []File{file("oldest", 100, 3*time.Hour), file("older", 100, 2*time.Hour), file("new", 100, time.Hour)}
+	got, err := Evict(files, 300, Limits{MaxBytes: 200}, now, func(f File) error {
+		if f.Path == "oldest" {
+			return ErrInUse
+		}
+		return nil
+	})
+	if err != nil {
+		t.Errorf("error %v, want none", err)
+	}
+	if got.RemovedFiles != 1 || got.AfterBytes != 200 {
+		t.Errorf("got %+v, want one file removed and 200 bytes left", got)
+	}
+}
+
 func TestEvictGoesOnPastAFileItCannotRemove(t *testing.T) {
 	files := []File{file("stuck", 100, 3*time.Hour), file("next", 100, 2*time.Hour), file("new", 100, time.Hour)}
 	denied := errors.New("denied")
-	got, err := Evict(files, 300, Limits{MaxBytes: 200}, now, func(path string) error {
-		if path == "stuck" {
+	got, err := Evict(files, 300, Limits{MaxBytes: 200}, now, func(f File) error {
+		if f.Path == "stuck" {
 			return denied
 		}
 		return nil

@@ -47,7 +47,7 @@ func (f *fakes) Evict(dir string, limits Limits, dryRun bool) (Outcome, error) {
 	if dir == f.broken {
 		return Outcome{}, errBroken
 	}
-	f.logf("evict %s age=%s bytes=%d dry=%v", dir, limits.MaxAge, limits.MaxBytes, dryRun)
+	f.logf("evict %s age=%s min=%s bytes=%d dry=%v", dir, limits.MaxAge, limits.MinAge, limits.MaxBytes, dryRun)
 	_, ok := f.sizes[dir]
 	return Outcome{Exists: ok, AfterBytes: 5}, nil
 }
@@ -66,7 +66,7 @@ func (f *fakes) Record(dir string, bytes int64) { f.logf("record %s %d", dir, by
 func (f *fakes) Forget(dir string)              { f.logf("forget %s", dir) }
 
 func TestRun(t *testing.T) {
-	files := Target{Name: "files", Dir: "/c", MaxAge: time.Hour, MaxBytes: 10}
+	files := Target{Name: "files", Dir: "/c", MaxAge: time.Hour, MinAge: 2 * time.Hour, MaxBytes: 10}
 	native := Target{Name: "native", Dir: "/c", PruneCmd: []string{"uv", "cache", "prune"}, IsDirOnly: true}
 	wiping := Target{Name: "wiping", Dir: "/c", MaxBytes: 10, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true}
 	uncapped := wiping
@@ -83,10 +83,10 @@ func TestRun(t *testing.T) {
 		results int
 		err     error
 	}{
-		"files":                {target: files, log: []string{"evict /c age=1h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
-		"files, dry":           {target: files, opts: Options{DryRun: true}, log: []string{"evict /c age=1h0m0s bytes=10 dry=true", "finished"}, results: 1},
-		"files, other age":     {target: files, opts: Options{MaxAge: time.Minute}, log: []string{"evict /c age=1m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
-		"files, missing":       {target: files, size: -1, log: []string{"evict /c age=1h0m0s bytes=10 dry=false"}},
+		"files":                {target: files, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
+		"files, dry":           {target: files, opts: Options{DryRun: true}, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=true", "finished"}, results: 1},
+		"files, other age":     {target: files, opts: Options{MaxAge: time.Minute}, log: []string{"evict /c age=1m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
+		"files, missing":       {target: files, size: -1, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=false"}},
 		"files, broken":        {target: files, broken: true, log: []string{"finished", "forget /c"}, results: 1, err: errBroken},
 		"native":               {target: native, log: []string{"started", "run uv cache prune", "forget /c", "finished"}, results: 1},
 		"native, dry":          {target: native, opts: Options{DryRun: true}, log: []string{"started"}, results: 1},

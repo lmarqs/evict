@@ -38,7 +38,7 @@ func (diskCaches) Size(dir string) (int64, bool, error) {
 }
 
 func (diskCaches) Evict(dir string, limits eviction.Limits, dryRun bool) (eviction.Outcome, error) {
-	return cache.Prune(cache.PruneInput{Dir: dir, MaxAge: limits.MaxAge, MaxBytes: limits.MaxBytes, DryRun: dryRun})
+	return cache.Prune(cache.PruneInput{Dir: dir, MaxAge: limits.MaxAge, MinAge: limits.MinAge, MaxBytes: limits.MaxBytes, DryRun: dryRun})
 }
 
 // processes is eviction.Commands, with the commands' output sent to stdout and stderr.

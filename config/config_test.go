@@ -135,6 +135,25 @@ func TestParseRefusesRiskyTargets(t *testing.T) {
 	}
 }
 
+func TestParseMinAge(t *testing.T) {
+	for line, want := range map[string]time.Duration{
+		"":                2 * time.Hour,
+		`min_age = "0"`:   0,
+		`min_age = "30m"`: 30 * time.Minute,
+	} {
+		res, err := Parse([]byte("mode = \"replace\"\n[[target]]\nname = \"t\"\npath = \"/t\"\n"+line), "test.toml")
+		if err != nil {
+			t.Fatalf("%q: %v", line, err)
+		}
+		if got := res.Targets[0].MinAge; got != want {
+			t.Errorf("%q: got %s, want %s", line, got, want)
+		}
+	}
+	if _, err := Parse([]byte("[[target]]\nname = \"t\"\npath = \"/t\"\nmin_age = \"soon\""), "test.toml"); err == nil || !strings.Contains(err.Error(), `target "t" min_age: `) {
+		t.Errorf("error %v, want one that names min_age", err)
+	}
+}
+
 func TestLoadMultipleFilesInConfigDir(t *testing.T) {
 	dir := t.TempDir()
 	mainCfg := filepath.Join(dir, "config.toml")

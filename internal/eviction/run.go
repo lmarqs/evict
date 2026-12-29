@@ -97,7 +97,7 @@ func (r Runner) refuse(dir string) error {
 }
 
 func (r Runner) evictFiles(t Target, opts Options) (Result, bool) {
-	limits := Limits{MaxAge: cmp.Or(opts.MaxAge, t.MaxAge), MaxBytes: t.MaxBytes}
+	limits := Limits{MaxAge: cmp.Or(opts.MaxAge, t.MaxAge), MinAge: t.MinAge, MaxBytes: t.MaxBytes}
 	outcome, err := r.Caches.Evict(t.Dir, limits, opts.DryRun)
 	if err == nil && !outcome.Exists {
 		return Result{}, false

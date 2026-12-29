@@ -22,9 +22,13 @@ type File struct {
 	HasID      bool   `json:"-"` // true if the file may have other hardlinks, which share ID
 }
 
+// ErrInUse is what a remove function returns for a file that changed since it was listed.
+var ErrInUse = errors.New("in use")
+
 // Limits says how old a cache's files and how large the whole cache may get. Zero means no limit.
 type Limits struct {
 	MaxAge   time.Duration
+	MinAge   time.Duration // a file used more recently stays, whatever the other limits say
 	MaxBytes int64
 }
 
@@ -39,8 +43,9 @@ type Outcome struct {
 }
 
 // Evict removes files older than MaxAge first, then least-recently-used files until the total is at or below MaxBytes.
-// It sorts files in place. A nil remove makes it a dry run. A file that remove fails on still counts toward the total.
-func Evict(files []File, total int64, limits Limits, now time.Time, remove func(path string) error) (Outcome, error) {
+// It sorts files in place. A nil remove makes it a dry run. A file that remove fails on still counts toward the total;
+// ErrInUse is not a failure.
+func Evict(files []File, total int64, limits Limits, now time.Time, remove func(File) error) (Outcome, error) {
 	// Only sort when LRU size-cap eviction is active; age-only eviction is order-independent.
 	if limits.MaxBytes > 0 {
 		slices.SortFunc(files, func(a, b File) int {
@@ -73,13 +78,20 @@ func Evict(files []File, total int64, limits Limits, now time.Time, remove func(
 	var removed int
 
 	for _, f := range files {
+		if limits.MinAge > 0 && now.Sub(f.LastAccess) < limits.MinAge {
+			continue
+		}
 		tooOld := hasCutoff && f.LastAccess.Before(cutoff)
 		overCap := limits.MaxBytes > 0 && remaining > limits.MaxBytes
 		if !tooOld && !overCap {
 			continue
 		}
 		if remove != nil {
-			if err := remove(f.Path); err != nil {
+			err := remove(f)
+			if errors.Is(err, ErrInUse) {
+				continue
+			}
+			if err != nil {
 				errs = append(errs, err)
 				continue
 			}

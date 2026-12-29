@@ -12,6 +12,7 @@ import (
 type PruneInput struct {
 	Dir      string
 	MaxAge   time.Duration
+	MinAge   time.Duration // files used more recently stay; 0 means none
 	MaxBytes int64
 	DryRun   bool
 	Now      time.Time
@@ -38,11 +39,22 @@ func Prune(in PruneInput) (PruneOutput, error) {
 	if in.DryRun {
 		remove = nil
 	}
-	return eviction.Evict(scan.Files, scan.TotalBytes, eviction.Limits{MaxAge: in.MaxAge, MaxBytes: in.MaxBytes}, now, remove)
+	return eviction.Evict(scan.Files, scan.TotalBytes, eviction.Limits{MaxAge: in.MaxAge, MinAge: in.MinAge, MaxBytes: in.MaxBytes}, now, remove)
 }
 
-func removeFile(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+// removeFile deletes f unless it was used or replaced since the scan, which makes it eviction.ErrInUse.
+func removeFile(f FileEntry) error {
+	info, err := os.Lstat(f.Path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || !lastAccessTime(info).Equal(f.LastAccess) {
+		return eviction.ErrInUse
+	}
+	if err := os.Remove(f.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil

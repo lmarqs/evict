@@ -193,6 +193,12 @@ Supported sizes: `B`, `K`/`KB`/`KiB`, `M`/`MB`/`MiB`, `G`/`GB`/`GiB`, `T`/`TB`/`
 Supported `[[check]]` types: `journald`, `docker`, `env`, and `command`.  
 Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`). A variable that is unset or empty is an error.
 
+### Files in use
+
+`min_age` in a `[[target]]` keeps the files used most recently: `2h` when it is missing, `"0"` for none. It wins over `max_age`, `--max-age` and `max_size`, so a cache in which every file is that recent stays over its limit, and `evict run` still exits with code `0`. A file that is used or replaced between the scan and its deletion stays too. A target with a `prune_cmd` leaves the choice of files to that command.
+
+The last use of a file is its last read or write, whichever is later. Linux with `relatime`, the usual mount option, records a read only about once a day, so a file that is read but never written may look older than it is.
+
 ### Refused directories
 
 `evict run` and `evict tui` refuse a target, delete nothing for it and report an error that starts with `refused:` when its path is:
