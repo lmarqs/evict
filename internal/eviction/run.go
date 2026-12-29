@@ -73,14 +73,18 @@ func (r Runner) evictFiles(t Target, opts Options) (Result, bool) {
 	if err == nil && !outcome.Exists {
 		return Result{}, false
 	}
-	if !opts.DryRun {
-		if err != nil {
+	result := Result{Target: t, Outcome: outcome, Err: err}
+	if err != nil {
+		r.finish(result)
+		if !opts.DryRun {
 			r.Index.Forget(t.Dir)
-		} else {
-			r.Index.Record(t.Dir, outcome.AfterBytes)
 		}
+		return result, true
 	}
-	return r.finish(Result{Target: t, Outcome: outcome, Err: err}), true
+	if !opts.DryRun {
+		r.Index.Record(t.Dir, outcome.AfterBytes)
+	}
+	return r.finish(result), true
 }
 
 func (r Runner) runNative(t Target, opts Options) (Result, bool) {
@@ -105,7 +109,11 @@ func (r Runner) runNative(t Target, opts Options) (Result, bool) {
 	if opts.DryRun {
 		return result, true
 	}
-	result.Err = r.Commands.Run(t.PruneCmd)
+	if result.Err = r.Commands.Run(t.PruneCmd); result.Err != nil {
+		r.finish(result)
+		r.Index.Forget(t.Dir)
+		return result, true
+	}
 	r.Index.Forget(t.Dir)
 	return r.finish(result), true
 }

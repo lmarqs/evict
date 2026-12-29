@@ -1,6 +1,7 @@
 exit 1
 --- output
 [OK]   files      would reclaim 2.0 KiB (2 files, 3.9 KiB -> 2.0 KiB)
+[OK]   aged       would reclaim 1000 B (1 files, 2.0 KiB -> 1000 B)
 [OK]   under      would reclaim 0 B (0 files, 1000 B -> 1000 B)
 [WARN] broken     not a directory: DIR/not-a-dir
 [DRY]  mod-over   would run: go clean -modcache
@@ -9,8 +10,10 @@ exit 1
 [DRY]  fail       would run: fail
 [OK]   last       would reclaim 0 B (0 files, 1000 B -> 1000 B)
 
-Would reclaim 2.0 KiB across file-evicted caches.
+Would reclaim 2.9 KiB across file-evicted caches.
 --- files
+aged/new
+aged/old
 config.toml
 fail/x
 files/aged
@@ -25,6 +28,7 @@ not-a-dir
 tidy/x
 under/kept
 --- index
+DIR/aged exists=true bytes=2000
 DIR/fail exists=true bytes=1000
 DIR/files exists=true bytes=4000
 DIR/last-is-fine exists=true bytes=1000
@@ -32,5 +36,6 @@ DIR/missing exists=false bytes=0
 DIR/mod-over exists=true bytes=1000
 DIR/mod-under exists=true bytes=1000
 DIR/no-binary exists=true bytes=1000
+DIR/not-a-dir exists=true bytes=1
 DIR/tidy exists=true bytes=1000
 DIR/under exists=true bytes=1000

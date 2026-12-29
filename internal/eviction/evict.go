@@ -18,8 +18,8 @@ type File struct {
 	Path       string
 	Size       int64
 	LastAccess time.Time
-	ID         FileID
-	HasID      bool // true if the file may have other hardlinks, which share ID
+	ID         FileID `json:"-"`
+	HasID      bool   `json:"-"` // true if the file may have other hardlinks, which share ID
 }
 
 // Limits says how old a cache's files and how large the whole cache may get. Zero means no limit.

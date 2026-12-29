@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexrios/evict/cache"
 	"github.com/alexrios/evict/index"
 )
 
@@ -46,6 +47,8 @@ func newRunFixture(t *testing.T) runFixture {
 		"files/sub/older":  3 * time.Hour,
 		"files/sub/newer":  2 * time.Hour,
 		"files/newest":     time.Hour,
+		"aged/old":         40 * 24 * time.Hour,
+		"aged/new":         time.Hour,
 		"under/kept":       time.Hour,
 		"mod-over/x":       time.Hour,
 		"mod-under/x":      time.Hour,
@@ -68,6 +71,11 @@ name = "files"
 path = "DIR/files"
 max_age = "30d"
 max_size = "2000"
+[[target]]
+name = "aged"
+path = "DIR/aged"
+max_age = "30d"
+max_size = "1MiB"
 [[target]]
 name = "under"
 path = "DIR/under"
@@ -155,6 +163,38 @@ func combinedOutput(t *testing.T, fn func() int) (int, string) {
 	return code, string(out)
 }
 
+// capture keeps stdout and stderr apart.
+func capture(t *testing.T, fn func() int) (code int, stdout, stderr string) {
+	t.Helper()
+	dir := t.TempDir()
+	outPath, errPath := filepath.Join(dir, "stdout"), filepath.Join(dir, "stderr")
+	outFile, err := os.Create(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outFile.Close()
+	errFile, err := os.Create(errPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer errFile.Close()
+
+	origOut, origErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = outFile, errFile
+	defer func() { os.Stdout, os.Stderr = origOut, origErr }()
+	code = fn()
+
+	out, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errOut, err := os.ReadFile(errPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return code, string(out), string(errOut)
+}
+
 func (f runFixture) files(t *testing.T) string {
 	t.Helper()
 	var left []string
@@ -189,9 +229,22 @@ func TestRunOutput(t *testing.T) {
 			if code, out := combinedOutput(t, func() int { return cmdStatus([]string{"--json", "--config", f.config}) }); code != 0 {
 				t.Fatalf("status exited %d: %s", code, out)
 			}
-			code, out := combinedOutput(t, func() int { return cmdRun(append(args, "--config", f.config)) })
+			// No scan records a target that cannot be read, so only an entry put there shows that a run drops it.
+			notADir := filepath.Join(f.dir, "not-a-dir")
+			if err := index.UpdateTarget(index.DefaultIndexPath(), notADir, cache.ScanResult{Exists: true, TotalBytes: 1}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
 
-			got := fmt.Sprintf("exit %d\n--- output\n%s--- files\n%s--- index\n%s", code, out, f.files(t), indexed(t))
+			run := func() int { return cmdRun(append(args, "--config", f.config)) }
+			var got string
+			if slices.Contains(args, "--json") {
+				code, stdout, stderr := capture(t, run)
+				got = fmt.Sprintf("exit %d\n--- stdout\n%s--- stderr\n%s", code, stdout, stderr)
+			} else {
+				code, out := combinedOutput(t, run)
+				got = fmt.Sprintf("exit %d\n--- output\n%s", code, out)
+			}
+			got += fmt.Sprintf("--- files\n%s--- index\n%s", f.files(t), indexed(t))
 			got = strings.ReplaceAll(got, f.dir, "DIR")
 
 			golden := filepath.Join("testdata", "run", name+".txt")
@@ -204,6 +257,20 @@ func TestRunOutput(t *testing.T) {
 			}
 			if got != string(want) {
 				t.Errorf("output differs from %s\ngot:\n%s\nwant:\n%s", golden, got, want)
+			}
+		})
+	}
+}
+
+func TestRunExitCode(t *testing.T) {
+	for name, want := range map[string]int{"fail": 1, "tidy": 0} {
+		t.Run(name, func(t *testing.T) {
+			f := newRunFixture(t)
+			config := filepath.Join(f.dir, "one.toml")
+			writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = %q\npath = %q\nprune_cmd = [%q]\n",
+				name, filepath.Join(f.dir, name), name), 0o644)
+			if code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) }); code != want {
+				t.Errorf("exit %d, want %d: %s", code, want, out)
 			}
 		})
 	}
