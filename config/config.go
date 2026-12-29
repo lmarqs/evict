@@ -400,7 +400,7 @@ func expandPath(p string) (string, error) {
 	}
 	if rest, ok := strings.CutPrefix(p, "~/"); ok {
 		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, rest), nil
+			return home + "/" + rest, nil // filepath.Join would hide a ".." from the runner, which refuses it
 		}
 	}
 	return p, nil

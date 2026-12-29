@@ -326,6 +326,39 @@ func TestRunRefusesDotDotThroughALink(t *testing.T) {
 	}
 }
 
+func TestRunBelowTheTilde(t *testing.T) {
+	for path, refused := range map[string]bool{"~/link/../docs": true, "~/docs": false, "~//docs": false} {
+		t.Run(path, func(t *testing.T) {
+			f := newRunFixture(t)
+			home := filepath.Join(f.dir, "home")
+			file := filepath.Join(home, "docs", "letter")
+			elsewhere := filepath.Join(f.dir, "elsewhere", "docs", "letter")
+			writeFile(t, file, "0123456789", 0o644)
+			writeFile(t, elsewhere, "0123456789", 0o644)
+			if err := os.Mkdir(filepath.Join(f.dir, "elsewhere", "sub"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(f.dir, "elsewhere", "sub"), filepath.Join(home, "link")); err != nil {
+				t.Fatal(err)
+			}
+			config := filepath.Join(f.dir, "tilde.toml")
+			writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", path), 0o644)
+
+			code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
+			_, err := os.Stat(file)
+			if refused && (code != 1 || !strings.Contains(out, `contains ".."`) || err != nil) {
+				t.Errorf("exit %d, stat %v, want 1, a refusal and the file kept: %s", code, err, out)
+			}
+			if !refused && (code != 0 || !os.IsNotExist(err)) {
+				t.Errorf("exit %d, stat %v, want 0 and the file gone: %s", code, err, out)
+			}
+			if _, err := os.Stat(elsewhere); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
 func TestRunWithoutAnAbsoluteHome(t *testing.T) {
 	for name, tc := range map[string]struct {
 		set   func(t *testing.T)

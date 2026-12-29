@@ -99,6 +99,7 @@ max_size = "1GiB"
 func TestParseRefusesRiskyTargets(t *testing.T) {
 	t.Setenv("EVICT_SET", "/set")
 	t.Setenv("EVICT_EMPTY", "")
+	t.Setenv("HOME", "/home/u")
 	parse := func(line string) (paths.Target, error) {
 		config := "mode = \"replace\"\n[[target]]\nname = \"t\"\n" + line + "\n"
 		if !strings.HasPrefix(line, "path") {
@@ -134,6 +135,10 @@ func TestParseRefusesRiskyTargets(t *testing.T) {
 		{`path = "/a${EVICT_SET}/x"`, "/a/set/x", 0},
 		{`path = "/a/$/b"`, "/a/$/b", 0}, // a directory may have this name
 		{`path = "/a/b$"`, "/a/b$", 0},
+		{`path = "~"`, "/home/u", 0},
+		{`path = "~/x"`, "/home/u/x", 0},
+		{`path = "~//x"`, "/home/u//x", 0},
+		{`path = "~/link/../docs"`, "/home/u/link/../docs", 0}, // for the runner to refuse
 		{`max_size = "0"`, "/t", 0},
 		{`max_size = "60B"`, "/t", 60},
 	} {
