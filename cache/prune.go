@@ -14,8 +14,10 @@ type PruneInput struct {
 	MaxAge   time.Duration
 	MinAge   time.Duration // files used more recently stay; 0 means none
 	MaxBytes int64
-	DryRun   bool
-	Now      time.Time
+	// Allocated makes MaxBytes and the result count allocated disk space.
+	Allocated bool
+	DryRun    bool
+	Now       time.Time
 }
 
 // PruneOutput summarizes files and bytes removed (or eligible in dry-run mode).
@@ -29,6 +31,10 @@ func Prune(in PruneInput) (PruneOutput, error) {
 	}
 	if !scan.Exists {
 		return PruneOutput{Exists: false, DryRun: in.DryRun}, nil
+	}
+
+	if in.Allocated {
+		scan = scan.Allocated()
 	}
 
 	now := in.Now

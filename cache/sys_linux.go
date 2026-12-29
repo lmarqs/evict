@@ -155,15 +155,15 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 	for range workers {
 		wg.Go(func() {
 			buf := make([]byte, readBufSize)
-			localBytes := make([]int64, len(dirs))
-			localSeen := make([]map[fileID]int64, len(dirs))
+			localBytes := make([]sizes, len(dirs))
+			localSeen := make([]map[fileID]sizes, len(dirs))
 			localErrs := make([][]error, len(dirs))
 			var localFiles [][]FileEntry
 			if collectFiles {
 				localFiles = make([][]FileEntry, len(dirs))
 			}
 			for i := range dirs {
-				localSeen[i] = make(map[fileID]int64, 64)
+				localSeen[i] = make(map[fileID]sizes, 64)
 			}
 			var batch []rootTask
 			var st syscall.Stat_t
@@ -179,21 +179,22 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 
 			recordStatx := func(idx int, cur, name string, sx *statxBuf) {
 				var id fileID
-				sz := int64(sx.size)
+				sz := sizes{apparent: int64(sx.size), allocated: int64(sx.blocks) * statBlockSize}
 				hardlinked := sx.nlink > 1
 				if hardlinked {
 					id = fileID{Dev: sx.devID(), Ino: sx.ino}
 					if _, dup := localSeen[idx][id]; !dup {
 						localSeen[idx][id] = sz
-						localBytes[idx] += sz
+						localBytes[idx].add(sz)
 					}
 				} else {
-					localBytes[idx] += sz
+					localBytes[idx].add(sz)
 				}
 				if collectFiles {
 					localFiles[idx] = append(localFiles[idx], FileEntry{
 						Path:       joinPath(cur, name),
-						Size:       sz,
+						Size:       sz.apparent,
+						Allocated:  sz.allocated,
 						LastAccess: sx.lastAccess(),
 						ID:         id,
 						HasID:      hardlinked,
@@ -203,20 +204,22 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 
 			recordFile := func(idx int, cur, name string, st *syscall.Stat_t) {
 				var id fileID
+				sz := sizes{apparent: st.Size, allocated: int64(st.Blocks) * statBlockSize}
 				hardlinked := st.Nlink > 1
 				if hardlinked {
 					id = fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}
 					if _, dup := localSeen[idx][id]; !dup {
-						localSeen[idx][id] = st.Size
-						localBytes[idx] += st.Size
+						localSeen[idx][id] = sz
+						localBytes[idx].add(sz)
 					}
 				} else {
-					localBytes[idx] += st.Size
+					localBytes[idx].add(sz)
 				}
 				if collectFiles {
 					localFiles[idx] = append(localFiles[idx], FileEntry{
 						Path:       joinPath(cur, name),
-						Size:       st.Size,
+						Size:       sz.apparent,
+						Allocated:  sz.allocated,
 						LastAccess: statLastAccess(st),
 						ID:         id,
 						HasID:      hardlinked,
@@ -426,10 +429,10 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 
 			mu.Lock()
 			for i := range dirs {
-				results[i].TotalBytes += localBytes[i]
+				total := localBytes[i]
 				for id, sz := range localSeen[i] {
 					if _, dup := seens[i][id]; dup {
-						results[i].TotalBytes -= sz
+						total.subtract(sz)
 					} else {
 						seens[i][id] = struct{}{}
 					}
@@ -437,6 +440,7 @@ func walkLinux(dirs []string, collectFiles bool) ([]ScanResult, []error) {
 				if collectFiles && len(localFiles[i]) > 0 {
 					results[i].Files = append(results[i].Files, localFiles[i]...)
 				}
+				results[i].add(total)
 				if len(localErrs[i]) > 0 {
 					errList[i] = append(errList[i], localErrs[i]...)
 				}
@@ -474,4 +478,12 @@ func scanTotalsManyFast(dirs []string) ([]ScanResult, []error) {
 func scanFullFast(dir string) (ScanResult, error, bool) {
 	res, errs := walkLinux([]string{dir}, true)
 	return res[0], errs[0], true
+}
+
+func allocatedSize(info fs.FileInfo) int64 {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return info.Size()
+	}
+	return int64(st.Blocks) * statBlockSize
 }

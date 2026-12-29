@@ -154,6 +154,34 @@ func TestParseMinAge(t *testing.T) {
 	}
 }
 
+func TestParseSize(t *testing.T) {
+	for config, want := range map[string]bool{
+		"":                     false,
+		`size = "apparent"`:    false,
+		`size = "allocated"`:   true,
+		`size = " Allocated "`: true,
+	} {
+		if res, err := Parse([]byte(config), "test.toml"); err != nil || res.Allocated != want {
+			t.Errorf("%q: allocated=%v, %v, want %v", config, res.Allocated, err, want)
+		}
+	}
+	want := `invalid size "disk" (expected "apparent" or "allocated")`
+	if _, err := Parse([]byte(`size = "disk"`), "test.toml"); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("error %v, want %s", err, want)
+	}
+
+	earlier := Resolved{Allocated: true}
+	for config, want := range map[string]bool{
+		"":                  true,
+		`size = "apparent"`: false,
+		`mode = "replace"`:  false,
+	} {
+		if res, err := ParseInto(earlier, []byte(config), "later.toml"); err != nil || res.Allocated != want {
+			t.Errorf("%q after a file with size = \"allocated\": %v, %v, want %v", config, res.Allocated, err, want)
+		}
+	}
+}
+
 func TestLoadMultipleFilesInConfigDir(t *testing.T) {
 	dir := t.TempDir()
 	mainCfg := filepath.Join(dir, "config.toml")

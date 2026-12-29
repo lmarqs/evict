@@ -31,9 +31,10 @@ const (
 	statxMtime      = 0x0040
 	statxIno        = 0x0100
 	statxSize       = 0x0200
+	statxBlocks     = 0x0400
 	statxDontSync   = 0x4000
 	atSymlinkNoFlw  = 0x100
-	statxBaseMask   = statxType | statxNlink | statxIno | statxSize
+	statxBaseMask   = statxType | statxNlink | statxIno | statxSize | statxBlocks
 	statxFullMask   = statxBaseMask | statxAtime | statxMtime
 	statxRingDepth  = 128
 	statxNameMaxLen = 256

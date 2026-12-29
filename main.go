@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -120,16 +121,17 @@ type statusReportJSON struct {
 	Total      string           `json:"total"`
 }
 
-func scanOrLookup(targets []paths.Target, fresh, cached bool) ([]cache.ScanResult, []error) {
+// scanOrLookup returns the size of each target; allocated makes that the allocated disk space.
+func scanOrLookup(targets []paths.Target, fresh, cached, allocated bool) ([]cache.ScanResult, []error) {
 	sockPath := index.DefaultSocketPath()
 	idxPath := index.DefaultIndexPath()
 	if !fresh {
-		if scans, errs, ok := index.Lookup(sockPath, targets); ok {
-			return scans, errs
+		if scans, errs, ok := index.Lookup(sockPath, targets); ok && (!allocated || knowAllocated(scans)) {
+			return chooseSize(scans, allocated), errs
 		}
 		if cached {
-			if scans, errs, ok := index.LookupFile(idxPath, targets); ok {
-				return scans, errs
+			if scans, errs, ok := index.LookupFile(idxPath, targets); ok && (!allocated || knowAllocated(scans)) {
+				return chooseSize(scans, allocated), errs
 			}
 		}
 	}
@@ -145,7 +147,21 @@ func scanOrLookup(targets []paths.Target, fresh, cached bool) ([]cache.ScanResul
 	}
 	s = s.UpdateFromScans(targets, scans, errs, "scan", time.Now().UTC())
 	_ = index.Save(idxPath, s)
-	return scans, errs
+	return chooseSize(scans, allocated), errs
+}
+
+// knowAllocated is false for sizes from the index or daemon of an evict that did not count allocated disk space.
+func knowAllocated(scans []cache.ScanResult) bool {
+	return !slices.ContainsFunc(scans, func(r cache.ScanResult) bool { return r.TotalBytes > 0 && r.AllocatedBytes == 0 })
+}
+
+func chooseSize(scans []cache.ScanResult, allocated bool) []cache.ScanResult {
+	if allocated {
+		for i := range scans {
+			scans[i] = scans[i].Allocated()
+		}
+	}
+	return scans
 }
 
 func cmdStatus(args []string) int {
@@ -165,7 +181,7 @@ func cmdStatus(args []string) int {
 	}
 
 	report := statusReportJSON{Targets: []statusItemJSON{}}
-	scans, errs := scanOrLookup(resolved.Targets, *fresh, *cached)
+	scans, errs := scanOrLookup(resolved.Targets, *fresh, *cached, resolved.Allocated)
 	for i, t := range resolved.Targets {
 		scan, err := scans[i], errs[i]
 		if err != nil {
@@ -247,9 +263,9 @@ func cmdRun(args []string) int {
 	}
 
 	results := eviction.Runner{
-		Caches:    diskCaches{},
+		Caches:    diskCaches{allocated: resolved.Allocated},
 		Commands:  processes{stdout: commandOutput(*asJSON), stderr: os.Stderr},
-		Index:     sizeIndex{},
+		Index:     sizeIndex{allocated: resolved.Allocated},
 		Protected: protectedDirs(),
 		Started: func(r eviction.Result) {
 			if !*asJSON {
@@ -394,7 +410,7 @@ func cmdDoctor(args []string) int {
 	}
 
 	findings := doctor.RunChecks(checks)
-	scans, errs := scanOrLookup(resolved.Targets, *fresh || *fix, *cached && !*fix)
+	scans, errs := scanOrLookup(resolved.Targets, *fresh || *fix, *cached && !*fix, resolved.Allocated)
 	for i, t := range resolved.Targets {
 		if f, ok := doctor.CheckTarget(t, scans[i], errs[i]); ok {
 			findings = append(findings, f)
@@ -552,7 +568,10 @@ func cmdTUI(args []string) int {
 		fmt.Fprintf(os.Stderr, "evict: %v\n", err)
 		return 1
 	}
-	if err := tui.Run(context.Background(), resolved.Targets, checks, pruneOne); err != nil {
+	prune := func(t paths.Target, dryRun bool) (eviction.Result, bool) {
+		return pruneOne(t, dryRun, resolved.Allocated)
+	}
+	if err := tui.Run(context.Background(), resolved.Targets, checks, resolved.Allocated, prune); err != nil {
 		fmt.Fprintf(os.Stderr, "evict tui: %v\n", err)
 		return 1
 	}

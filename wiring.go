@@ -19,7 +19,9 @@ import (
 )
 
 // diskCaches is eviction.Caches on this machine's file system.
-type diskCaches struct{}
+type diskCaches struct {
+	allocated bool // count allocated disk space
+}
 
 func (diskCaches) Exists(dir string) bool {
 	_, err := os.Stat(dir)
@@ -32,13 +34,19 @@ func (diskCaches) Same(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
 }
 
-func (diskCaches) Size(dir string) (int64, bool, error) {
+func (c diskCaches) Size(dir string) (int64, bool, error) {
 	scan, err := cache.ScanTotals(dir)
+	if c.allocated {
+		scan = scan.Allocated()
+	}
 	return scan.TotalBytes, scan.Exists, err
 }
 
-func (diskCaches) Evict(dir string, limits eviction.Limits, dryRun bool) (eviction.Outcome, error) {
-	return cache.Prune(cache.PruneInput{Dir: dir, MaxAge: limits.MaxAge, MinAge: limits.MinAge, MaxBytes: limits.MaxBytes, DryRun: dryRun})
+func (c diskCaches) Evict(dir string, limits eviction.Limits, dryRun bool) (eviction.Outcome, error) {
+	return cache.Prune(cache.PruneInput{
+		Dir: dir, MaxAge: limits.MaxAge, MinAge: limits.MinAge, MaxBytes: limits.MaxBytes,
+		Allocated: c.allocated, DryRun: dryRun,
+	})
 }
 
 // processes is eviction.Commands, with the commands' output sent to stdout and stderr.
@@ -59,9 +67,16 @@ func (p processes) Run(command []string) error {
 }
 
 // sizeIndex is eviction.Index in the index file. A failed write only costs the next status a scan.
-type sizeIndex struct{}
+type sizeIndex struct {
+	allocated bool // the runner counts allocated disk space
+}
 
-func (sizeIndex) Record(dir string, bytes int64) {
+// Record forgets the entry when bytes are allocated ones, because an entry needs both sizes.
+func (i sizeIndex) Record(dir string, bytes int64) {
+	if i.allocated {
+		i.Forget(dir)
+		return
+	}
 	scan := cache.ScanResult{Dir: dir, Exists: true, TotalBytes: bytes}
 	_ = index.UpdateTarget(index.DefaultIndexPath(), dir, scan, time.Now().UTC())
 }
@@ -94,13 +109,13 @@ func protectedDirs() []string {
 
 // pruneOne holds one target to its limits as `evict run` does, printing nothing. False means that there was nothing to
 // do. A failed command's own message replaces its exit status as the error.
-func pruneOne(t paths.Target, dryRun bool) (eviction.Result, bool) {
+func pruneOne(t paths.Target, dryRun, allocated bool) (eviction.Result, bool) {
 	var printed bytes.Buffer
 	ignore := func(eviction.Result) {}
 	results := eviction.Runner{
-		Caches:    diskCaches{},
+		Caches:    diskCaches{allocated: allocated},
 		Commands:  processes{stdout: &printed, stderr: &printed},
-		Index:     sizeIndex{},
+		Index:     sizeIndex{allocated: allocated},
 		Protected: protectedDirs(),
 		Started:   ignore,
 		Finished:  ignore,

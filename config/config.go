@@ -22,6 +22,7 @@ import (
 // File represents the root TOML configuration structure.
 type File struct {
 	Mode    string         `toml:"mode"` // "merge" (default) or "replace"
+	Size    string         `toml:"size"` // "apparent" (default) or "allocated"
 	Targets []TargetConfig `toml:"target"`
 	Checks  []CheckConfig  `toml:"check"`
 }
@@ -58,6 +59,7 @@ type Resolved struct {
 	ConfigPath string
 	Targets    []paths.Target
 	Checks     []CheckConfig
+	Allocated  bool // sizes and limits count allocated disk space
 }
 
 // DefaultPath returns the OS-standard config path (~/.config/evict/config.toml on Linux).
@@ -203,9 +205,20 @@ func ParseInto(base Resolved, data []byte, sourcePath string) (Resolved, error) 
 
 	var baseTargets []paths.Target
 	var baseChecks []CheckConfig
+	var allocated bool
 	if mode == "merge" {
 		baseTargets = base.Targets
 		baseChecks = base.Checks
+		allocated = base.Allocated
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.Size)) {
+	case "":
+	case "apparent":
+		allocated = false
+	case "allocated":
+		allocated = true
+	default:
+		return Resolved{}, fmt.Errorf("parse %s: invalid size %q (expected \"apparent\" or \"allocated\")", sourcePath, cfg.Size)
 	}
 
 	targets, err := mergeTargets(baseTargets, cfg.Targets)
@@ -221,6 +234,7 @@ func ParseInto(base Resolved, data []byte, sourcePath string) (Resolved, error) 
 		ConfigPath: sourcePath,
 		Targets:    targets,
 		Checks:     checks,
+		Allocated:  allocated,
 	}, nil
 }
 
@@ -470,6 +484,10 @@ func DefaultTOML() string {
 	return `# evict configuration (~/.config/evict/config.toml on Linux, ~/Library/Application Support/evict/config.toml on macOS)
 # mode = "merge" extends/overrides built-in defaults; "replace" uses only entries listed here.
 mode = "merge"
+
+# What sizes and max_size count: "apparent" (default) is what the files hold, "allocated" the disk blocks they take,
+# after compression. Use "allocated" when a quota or a full disk is the reason to trim.
+# size = "allocated"
 
 # Example: override a built-in target cap
 # [[target]]

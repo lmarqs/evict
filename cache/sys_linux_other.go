@@ -45,3 +45,11 @@ func scanTotalsManyFast(dirs []string) ([]ScanResult, []error) {
 func scanFullFast(_ string) (ScanResult, error, bool) {
 	return ScanResult{}, nil, false
 }
+
+func allocatedSize(info fs.FileInfo) int64 {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return info.Size()
+	}
+	return int64(st.Blocks) * statBlockSize
+}

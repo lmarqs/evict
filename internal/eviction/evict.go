@@ -17,6 +17,7 @@ type FileID struct {
 type File struct {
 	Path       string
 	Size       int64
+	Allocated  int64 `json:"-"` // the disk space it takes, where Size is what it holds
 	LastAccess time.Time
 	ID         FileID `json:"-"`
 	HasID      bool   `json:"-"` // true if the file may have other hardlinks, which share ID
