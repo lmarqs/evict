@@ -23,7 +23,7 @@ func TestStoreSaveLoadAndLookup(t *testing.T) {
 
 	targetDir := filepath.Join(dir, "cacheA")
 	targets := []paths.Target{{Name: "a", Dir: targetDir}}
-	scans := []cache.ScanResult{{Dir: targetDir, Exists: true, TotalBytes: 4096}}
+	scans := []cache.ScanResult{{Dir: targetDir, Exists: true, TotalBytes: 4096, AllocatedBytes: 512}}
 	errs := []error{nil}
 
 	now := time.Now().UTC().Truncate(time.Second)
@@ -43,7 +43,7 @@ func TestStoreSaveLoadAndLookup(t *testing.T) {
 
 	// Explicit LookupFile serves static index.json for --cached.
 	got, _, ok := LookupFile(idxPath, targets)
-	if !ok || got[0].TotalBytes != 4096 {
+	if !ok || got[0].TotalBytes != 4096 || got[0].AllocatedBytes != 512 {
 		t.Fatalf("LookupFile = %+v, ok=%v", got, ok)
 	}
 

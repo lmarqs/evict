@@ -1,34 +1,30 @@
 package cache
 
 import (
-	"cmp"
 	"errors"
 	"os"
-	"slices"
+	"path/filepath"
 	"time"
+
+	"github.com/alexrios/evict/internal/eviction"
 )
 
 // PruneInput configures an eviction pass for a single directory.
 type PruneInput struct {
 	Dir      string
 	MaxAge   time.Duration
+	MinAge   time.Duration // files used more recently stay; 0 means none
 	MaxBytes int64
-	DryRun   bool
-	Now      time.Time
+	// Allocated makes MaxBytes and the result count allocated disk space.
+	Allocated bool
+	DryRun    bool
+	Now       time.Time
 }
 
 // PruneOutput summarizes files and bytes removed (or eligible in dry-run mode).
-type PruneOutput struct {
-	Exists         bool
-	BeforeBytes    int64
-	AfterBytes     int64
-	ReclaimedBytes int64
-	RemovedFiles   int
-	DryRun         bool
-}
+type PruneOutput = eviction.Outcome
 
-// Prune evicts files older than MaxAge first, then evicts least-recently-used files
-// until total size is at or below MaxBytes.
+// Prune scans a directory and deletes the files that eviction.Evict selects.
 func Prune(in PruneInput) (PruneOutput, error) {
 	scan, err := Scan(in.Dir)
 	if err != nil {
@@ -38,72 +34,77 @@ func Prune(in PruneInput) (PruneOutput, error) {
 		return PruneOutput{Exists: false, DryRun: in.DryRun}, nil
 	}
 
+	if in.Allocated {
+		scan = scan.Allocated()
+	}
+
 	now := in.Now
 	if now.IsZero() {
 		now = time.Now()
 	}
-
-	files := scan.Files
-	// Only sort when LRU size-cap eviction is active; age-only eviction is order-independent.
-	if in.MaxBytes > 0 {
-		slices.SortFunc(files, func(a, b FileEntry) int {
-			if c := a.LastAccess.Compare(b.LastAccess); c != 0 {
-				return c
+	var remove func(FileEntry) error
+	if !in.DryRun {
+		var d deleter
+		if len(scan.Files) > 0 { // none in a directory that cannot be read, which would not open here either
+			if d, err = openDeleter(scan.root); err != nil {
+				return PruneOutput{}, err
 			}
-			return cmp.Compare(a.Path, b.Path)
-		})
-	}
-
-	// Track per-inode link counts only when at least one entry may be hardlinked.
-	var linkCounts map[fileID]int
-	for _, f := range files {
-		if f.hasID {
-			if linkCounts == nil {
-				linkCounts = make(map[fileID]int)
-			}
-			linkCounts[f.id]++
+			defer d.close()
 		}
+		remove = d.remove
 	}
+	return eviction.Evict(scan.Files, scan.TotalBytes, eviction.Limits{MaxAge: in.MaxAge, MinAge: in.MinAge, MaxBytes: in.MaxBytes}, now, remove)
+}
 
-	hasCutoff := in.MaxAge > 0
-	var cutoff time.Time
-	if hasCutoff {
-		cutoff = now.Add(-in.MaxAge)
+// deleter deletes files below one directory. A link that took the place of a directory since the scan cannot lead it
+// outside.
+type deleter struct {
+	dir     string
+	root    *os.Root
+	outside error // what root returns for a path that leaves it, which os does not export
+}
+
+// openDeleter takes the directory that a scan walked.
+func openDeleter(dir string) (deleter, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return deleter{}, err
 	}
+	_, err = root.Lstat("..")
+	return deleter{dir: dir, root: root, outside: errors.Unwrap(err)}, nil
+}
 
-	remaining := scan.TotalBytes
-	var errs []error
-	var removed int
+func (d deleter) close() { _ = d.root.Close() }
 
-	for _, f := range files {
-		tooOld := hasCutoff && f.LastAccess.Before(cutoff)
-		overCap := in.MaxBytes > 0 && remaining > in.MaxBytes
-		if !tooOld && !overCap {
-			continue
-		}
-		if !in.DryRun {
-			if err := os.Remove(f.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				errs = append(errs, err)
-				continue
-			}
-		}
-		if f.hasID {
-			linkCounts[f.id]--
-			if linkCounts[f.id] == 0 {
-				remaining -= f.Size
-			}
-		} else {
-			remaining -= f.Size
-		}
-		removed++
+// remove deletes f unless it was used or replaced since the scan, which makes it eviction.ErrInUse.
+func (d deleter) remove(f FileEntry) error {
+	name, err := filepath.Rel(d.dir, f.Path)
+	if err != nil {
+		return err
 	}
+	info, err := d.root.Lstat(name)
+	if err != nil {
+		return d.failure("lstat", f.Path, err)
+	}
+	if !info.Mode().IsRegular() || !lastAccessTime(info).Equal(f.LastAccess) {
+		return eviction.ErrInUse
+	}
+	if id, _, _ := getHardlinkID(info); f.ID != (fileID{}) && id != f.ID {
+		return eviction.ErrInUse
+	}
+	if err := d.root.Remove(name); err != nil {
+		return d.failure("remove", f.Path, err)
+	}
+	return nil
+}
 
-	return PruneOutput{
-		Exists:         true,
-		BeforeBytes:    scan.TotalBytes,
-		AfterBytes:     remaining,
-		ReclaimedBytes: scan.TotalBytes - remaining,
-		RemovedFiles:   removed,
-		DryRun:         in.DryRun,
-	}, errors.Join(errs...)
+// failure is nil for a file that is already gone. Any other error names the whole path, where root knows a relative one.
+func (d deleter) failure(op, path string, err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if errors.Is(err, d.outside) {
+		return eviction.ErrInUse
+	}
+	return &os.PathError{Op: op, Path: path, Err: errors.Unwrap(err)}
 }

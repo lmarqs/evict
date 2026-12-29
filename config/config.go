@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -15,12 +16,14 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/alexrios/evict/internal/eviction"
 	"github.com/alexrios/evict/paths"
 )
 
 // File represents the root TOML configuration structure.
 type File struct {
 	Mode    string         `toml:"mode"` // "merge" (default) or "replace"
+	Size    string         `toml:"size"` // "apparent" (default) or "allocated"
 	Targets []TargetConfig `toml:"target"`
 	Checks  []CheckConfig  `toml:"check"`
 }
@@ -32,6 +35,7 @@ type TargetConfig struct {
 	Path     string   `toml:"path"`
 	OS       string   `toml:"os"` // optional: "linux" | "darwin"
 	MaxAge   string   `toml:"max_age"`
+	MinAge   string   `toml:"min_age"`
 	MaxSize  string   `toml:"max_size"`
 	PruneCmd []string `toml:"prune_cmd"`
 	Note     string   `toml:"note"`
@@ -56,6 +60,7 @@ type Resolved struct {
 	ConfigPath string
 	Targets    []paths.Target
 	Checks     []CheckConfig
+	Allocated  bool // sizes and limits count allocated disk space
 }
 
 // DefaultPath returns the OS-standard config path (~/.config/evict/config.toml on Linux).
@@ -201,9 +206,20 @@ func ParseInto(base Resolved, data []byte, sourcePath string) (Resolved, error) 
 
 	var baseTargets []paths.Target
 	var baseChecks []CheckConfig
+	var allocated bool
 	if mode == "merge" {
 		baseTargets = base.Targets
 		baseChecks = base.Checks
+		allocated = base.Allocated
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.Size)) {
+	case "":
+	case "apparent":
+		allocated = false
+	case "allocated":
+		allocated = true
+	default:
+		return Resolved{}, fmt.Errorf("parse %s: invalid size %q (expected \"apparent\" or \"allocated\")", sourcePath, cfg.Size)
 	}
 
 	targets, err := mergeTargets(baseTargets, cfg.Targets)
@@ -219,6 +235,7 @@ func ParseInto(base Resolved, data []byte, sourcePath string) (Resolved, error) 
 		ConfigPath: sourcePath,
 		Targets:    targets,
 		Checks:     checks,
+		Allocated:  allocated,
 	}, nil
 }
 
@@ -240,7 +257,7 @@ func mergeTargets(base []paths.Target, overrides []TargetConfig) ([]paths.Target
 			continue
 		}
 
-		t := paths.Target{Name: name}
+		t := paths.Target{Name: name, MinAge: eviction.DefaultMinAge}
 		if idx >= 0 {
 			t = out[idx]
 		}
@@ -248,7 +265,11 @@ func mergeTargets(base []paths.Target, overrides []TargetConfig) ([]paths.Target
 			t.Category = tc.Category
 		}
 		if tc.Path != "" {
-			t.Dir = expandPath(tc.Path)
+			dir, err := expandPath(tc.Path)
+			if err != nil {
+				return nil, fmt.Errorf("target %q path: %w", name, err)
+			}
+			t.Dir = dir
 		}
 		if tc.MaxAge != "" {
 			d, err := ParseDuration(tc.MaxAge)
@@ -257,8 +278,15 @@ func mergeTargets(base []paths.Target, overrides []TargetConfig) ([]paths.Target
 			}
 			t.MaxAge = d
 		}
+		if tc.MinAge != "" {
+			d, err := ParseDuration(tc.MinAge)
+			if err != nil {
+				return nil, fmt.Errorf("target %q min_age: %w", name, err)
+			}
+			t.MinAge = d
+		}
 		if tc.MaxSize != "" {
-			b, err := ParseBytes(tc.MaxSize)
+			b, err := parseMaxSize(tc.MaxSize)
 			if err != nil {
 				return nil, fmt.Errorf("target %q max_size: %w", name, err)
 			}
@@ -346,19 +374,36 @@ func mergeChecks(base []CheckConfig, overrides []CheckConfig) ([]CheckConfig, er
 	return out, nil
 }
 
-func expandPath(p string) string {
-	p = os.ExpandEnv(p)
+// droppedVariable matches what os.Expand removes without a call to its mapping: "${}", and "${" without an end.
+var droppedVariable = regexp.MustCompile(`\$\{(\}|[^}]*$)`)
+
+// expandPath refuses a malformed, unset or empty variable, which would turn "$CACHE/x" into "/x".
+func expandPath(p string) (string, error) {
+	if droppedVariable.MatchString(p) {
+		return "", fmt.Errorf("malformed variable in %q", p)
+	}
+	var unset string
+	p = os.Expand(p, func(name string) string {
+		value := os.Getenv(name)
+		if value == "" && unset == "" {
+			unset = name
+		}
+		return value
+	})
+	if unset != "" {
+		return "", fmt.Errorf("$%s is not set", unset)
+	}
 	if p == "~" {
 		if home, err := os.UserHomeDir(); err == nil {
-			return home
+			return home, nil
 		}
 	}
 	if rest, ok := strings.CutPrefix(p, "~/"); ok {
 		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, rest)
+			return home + "/" + rest, nil // filepath.Join would hide a ".." from the runner, which refuses it
 		}
 	}
-	return p
+	return p, nil
 }
 
 var byteSuffixes = []struct {
@@ -433,11 +478,23 @@ func ParseBytes(s string) (int64, error) {
 	return int64(total), nil
 }
 
+// parseMaxSize refuses a number without a unit, because a limit of 60 bytes instead of 60 GiB empties the cache.
+func parseMaxSize(s string) (int64, error) {
+	if n, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil && n != 0 {
+		return 0, fmt.Errorf("%q has no unit, such as GiB", s)
+	}
+	return ParseBytes(s)
+}
+
 // DefaultTOML returns an annotated starter config.toml template.
 func DefaultTOML() string {
 	return `# evict configuration (~/.config/evict/config.toml on Linux, ~/Library/Application Support/evict/config.toml on macOS)
 # mode = "merge" extends/overrides built-in defaults; "replace" uses only entries listed here.
 mode = "merge"
+
+# What sizes and max_size count: "apparent" (default) is what the files hold, "allocated" the disk blocks they take,
+# after compression. Use "allocated" when a quota or a full disk is the reason to trim.
+# size = "allocated"
 
 # Example: override a built-in target cap
 # [[target]]
@@ -453,6 +510,10 @@ mode = "merge"
 # path = "~/.cache/whisper"
 # max_age = "60d"
 # max_size = "2GiB"
+# # A file used more recently than min_age stays, whatever max_age, --max-age and max_size say. "0" turns this off.
+# # Linux with relatime records a read only about once a day, so a file that is read but never written may look older
+# # than it is.
+# min_age = "2h" # the default
 
 # Example: add a custom target with native prune command
 # [[target]]

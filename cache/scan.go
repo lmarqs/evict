@@ -8,25 +8,61 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
-	"time"
+
+	"github.com/alexrios/evict/internal/eviction"
 )
 
 // FileEntry holds metadata needed for age-based and LRU size-based eviction.
-type FileEntry struct {
-	Path       string
-	Size       int64
-	LastAccess time.Time
-	id         fileID
-	hasID      bool
-}
+type FileEntry = eviction.File
+
+type fileID = eviction.FileID
 
 // ScanResult summarizes a cache directory scan.
 type ScanResult struct {
-	Dir        string
-	TotalBytes int64
-	Files      []FileEntry
-	Exists     bool
+	Dir            string
+	TotalBytes     int64
+	AllocatedBytes int64 `json:"-"` // the disk space that TotalBytes takes
+	Files          []FileEntry
+	Exists         bool
+
+	root string // the directory that Scan walked: Dir, or where it leads when it is itself a link
+}
+
+// Allocated returns a copy whose TotalBytes and file sizes are the allocated ones, for code that knows one size.
+func (r ScanResult) Allocated() ScanResult {
+	r.TotalBytes = r.AllocatedBytes
+	r.Files = slices.Clone(r.Files)
+	for i := range r.Files {
+		r.Files[i].Size = r.Files[i].Allocated
+	}
+	return r
+}
+
+func (r *ScanResult) add(s sizes) {
+	r.TotalBytes += s.apparent
+	r.AllocatedBytes += s.allocated
+}
+
+// statBlockSize is the unit of a stat's block count, whatever the block size of the file system.
+const statBlockSize = 512
+
+// sizes are what a file holds and the disk space it takes, which compression and holes make smaller.
+type sizes struct{ apparent, allocated int64 }
+
+func sizesOf(info fs.FileInfo) sizes {
+	return sizes{apparent: info.Size(), allocated: allocatedSize(info)}
+}
+
+func (s *sizes) add(o sizes) {
+	s.apparent += o.apparent
+	s.allocated += o.allocated
+}
+
+func (s *sizes) subtract(o sizes) {
+	s.apparent -= o.apparent
+	s.allocated -= o.allocated
 }
 
 // ScanTotals computes Exists and hardlink-deduplicated TotalBytes for dir without
@@ -60,7 +96,7 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 			continue
 		}
 		if !info.IsDir() {
-			rootErrs[i] = fmt.Errorf("not a directory: %s", dir)
+			rootErrs[i] = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
 			continue
 		}
 		results[i].Exists = true
@@ -87,11 +123,11 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Go(func() {
-			localSeen := make([]map[fileID]int64, len(dirs))
-			localBytes := make([]int64, len(dirs))
+			localSeen := make([]map[fileID]sizes, len(dirs))
+			localBytes := make([]sizes, len(dirs))
 			localErrs := make([][]error, len(dirs))
 			for i := range dirs {
-				localSeen[i] = make(map[fileID]int64, 64)
+				localSeen[i] = make(map[fileID]sizes, 64)
 			}
 			var subdirs []dirTask
 
@@ -149,11 +185,11 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 						}
 						if id, hardlinked, _ := getHardlinkID(fi); hardlinked {
 							if _, dup := localSeen[idx][id]; !dup {
-								localSeen[idx][id] = fi.Size()
-								localBytes[idx] += fi.Size()
+								localSeen[idx][id] = sizesOf(fi)
+								localBytes[idx].add(sizesOf(fi))
 							}
 						} else {
-							localBytes[idx] += fi.Size()
+							localBytes[idx].add(sizesOf(fi))
 						}
 					}
 				}
@@ -177,14 +213,15 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 
 			mu.Lock()
 			for i := range dirs {
-				results[i].TotalBytes += localBytes[i]
+				total := localBytes[i]
 				for id, sz := range localSeen[i] {
 					if _, dup := seens[i][id]; dup {
-						results[i].TotalBytes -= sz
+						total.subtract(sz)
 					} else {
 						seens[i][id] = struct{}{}
 					}
 				}
+				results[i].add(total)
 				if len(localErrs[i]) > 0 {
 					errList[i] = append(errList[i], localErrs[i]...)
 				}
@@ -212,6 +249,11 @@ func Scan(dir string) (ScanResult, error) {
 	if res, err, ok := scanFullFast(dir); ok {
 		return res, err
 	}
+	return scanPortable(dir)
+}
+
+// scanPortable is Scan where no scanner is written for the system.
+func scanPortable(dir string) (ScanResult, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -220,7 +262,7 @@ func Scan(dir string) (ScanResult, error) {
 		return ScanResult{}, fmt.Errorf("stat %s: %w", dir, err)
 	}
 	if !info.IsDir() {
-		return ScanResult{}, fmt.Errorf("not a directory: %s", dir)
+		return ScanResult{}, fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
 	}
 
 	// filepath.WalkDir uses Lstat on the root, so it stops immediately when dir itself
@@ -235,7 +277,7 @@ func Scan(dir string) (ScanResult, error) {
 		walkRoot = resolved
 	}
 
-	res := ScanResult{Dir: dir, Exists: true}
+	res := ScanResult{Dir: dir, Exists: true, root: walkRoot}
 	seen := make(map[fileID]struct{})
 	err = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -257,21 +299,24 @@ func Scan(dir string) (ScanResult, error) {
 		if !fi.Mode().IsRegular() {
 			return nil
 		}
-		id, hardlinked, known := getHardlinkID(fi)
+		size := sizesOf(fi)
+		id, hardlinked, links := getHardlinkID(fi)
 		if hardlinked {
 			if _, dup := seen[id]; !dup {
 				seen[id] = struct{}{}
-				res.TotalBytes += fi.Size()
+				res.add(size)
 			}
 		} else {
-			res.TotalBytes += fi.Size()
+			res.add(size)
 		}
 		res.Files = append(res.Files, FileEntry{
 			Path:       path,
-			Size:       fi.Size(),
+			Size:       size.apparent,
+			Allocated:  size.allocated,
 			LastAccess: lastAccessTime(fi),
-			id:         id,
-			hasID:      hardlinked && known,
+			ID:         id,
+			HasID:      hardlinked,
+			Links:      links,
 		})
 		return nil
 	})

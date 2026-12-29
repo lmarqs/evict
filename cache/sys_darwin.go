@@ -9,11 +9,6 @@ import (
 	"time"
 )
 
-type fileID struct {
-	dev uint64
-	ino uint64
-}
-
 func lastAccessTime(info fs.FileInfo) time.Time {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		atime := time.Unix(st.Atimespec.Sec, st.Atimespec.Nsec)
@@ -24,15 +19,13 @@ func lastAccessTime(info fs.FileInfo) time.Time {
 	return info.ModTime()
 }
 
-func getHardlinkID(info fs.FileInfo) (fileID, bool, bool) {
+// getHardlinkID returns which file it is, whether it has several links, and how many: zero values when unknown.
+func getHardlinkID(info fs.FileInfo) (fileID, bool, uint64) {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
-		return fileID{}, false, false
+		return fileID{}, false, 0
 	}
-	if st.Nlink <= 1 {
-		return fileID{}, false, true
-	}
-	return fileID{dev: uint64(st.Dev), ino: uint64(st.Ino)}, true, true
+	return fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}, st.Nlink > 1, uint64(st.Nlink)
 }
 
 func isTransientDirErr(err error) bool {
@@ -49,4 +42,12 @@ func scanTotalsManyFast(dirs []string) ([]ScanResult, []error) {
 
 func scanFullFast(_ string) (ScanResult, error, bool) {
 	return ScanResult{}, nil, false
+}
+
+func allocatedSize(info fs.FileInfo) int64 {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return info.Size()
+	}
+	return int64(st.Blocks) * statBlockSize
 }

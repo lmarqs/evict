@@ -10,7 +10,7 @@ Over time, you end up running a dozen disconnected commands just to find out wha
 
 ## What `evict` helps you do
 
-- **Measure real cache usage** across common toolchains (`go-build`, `go-mod`, `zig`, `uv`, `mise`, `pnpm`, `npm`) with **hardlink deduplication** by `(dev, ino)` so tools like `uv` and `pnpm` aren't double-counted.
+- **Measure real cache usage** across common toolchains (`go-build`, `go-mod`, `zig`, `uv`, `mise`, `pnpm`, `npm`) with **hardlink deduplication** by `(dev, ino)` so tools like `uv` and `pnpm` aren't double-counted. `evict run` leaves a deleted file out of the reclaimed bytes while it still has a hardlink outside the cache, because its space is not freed.
 - **Evict stale files safely** using max-age and **LRU size caps** (based on last-access time on Linux and macOS), with `--dry-run` before deleting anything—or delegate to native commands (`uv cache prune`, `pnpm store prune`) when appropriate.
 - **Audit retention policies** with `evict doctor`, warning when `docker` BuildKit GC, `journald` (Linux only), or any cache directory lacks or exceeds its limits.
 - **Automate or script** with `--json` output on `status`, `run`, and `doctor`.
@@ -189,9 +189,38 @@ suggestion = 'export MY_TOOL_CACHE_SIZE="2G"'
 ```
 
 Supported durations: Go durations (`720h`, `12h`) and days (`14d`, `30d`).  
-Supported sizes: `B`, `K`/`KB`/`KiB`, `M`/`MB`/`MiB`, `G`/`GB`/`GiB`, `T`/`TB`/`TiB`.  
+Supported sizes: `B`, `K`/`KB`/`KiB`, `M`/`MB`/`MiB`, `G`/`GB`/`GiB`, `T`/`TB`/`TiB`. A `max_size` without a unit is an error, except `"0"`, which means no limit.  
 Supported `[[check]]` types: `journald`, `docker`, `env`, and `command`.  
-Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`).
+Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`). A variable that is unset, empty or malformed (`${}`, or `${` without its `}`) is an error.
+
+### What a size counts
+
+The top-level key `size`, which goes above the first `[[target]]`, says what `max_size` and every reported size count:
+
+- `size = "apparent"` (default): the bytes that the files hold.
+- `size = "allocated"`: the disk blocks that they take, after compression and without holes. Use it when a quota or a full disk is the reason to trim.
+
+### Files in use
+
+`min_age` in a `[[target]]` keeps the files used most recently: `2h` when it is missing, `"0"` for none. It wins over `max_age`, `--max-age` and `max_size`, so a cache in which every file is that recent stays over its limit, and `evict run` still exits with code `0`. A file that is used or replaced after the scan stays too: `evict` checks each file again right before it deletes it. Only a use in the moment between that check and the deletion goes unnoticed. A target with a `prune_cmd` leaves the choice of files to that command.
+
+The last use of a file is its last read or write, whichever is later. Linux with `relatime`, the usual mount option, records a read only about once a day, so a file that is read but never written may look older than it is.
+
+### Refused directories
+
+`evict run` and `evict tui` refuse a target, delete nothing for it and report an error that starts with `refused:` when its path is:
+
+- not absolute, or contains `..`;
+- `/`;
+- a home directory or a parent of one. The home directories are `$HOME` and the home of the account that runs `evict`. A symbolic link to such a directory is refused too.
+
+They refuse every target when they cannot tell where home is: `$HOME` is not an absolute path, or it is unset or empty and the account has no home. They also refuse a target when they cannot look at its path or at a home directory, for example for lack of permission. A path that does not exist is skipped, not refused.
+
+The links in a path are followed once, before this check. `evict` then stays in the directory that it checked, even when a link is changed during the run.
+
+A refused target makes `evict run` exit with code `1`, also with `--dry-run`; the other targets still run.
+
+Any other directory is accepted, `~/Documents` included, so check each `path` with `evict run --dry-run` first. A target with a `prune_cmd` works on the directory its tool is configured with, whatever `path` says. The check belongs to the two commands: a Go program that calls `cache.Prune` does not get it.
 
 ## Scheduling periodic runs
 
