@@ -15,7 +15,7 @@ the service can write in the directory it leads to. A link further down is not f
 read-only.
 
 This page covers installing the service, trying it, letting it trim another directory and removing it. The
-[README](../README.md#extending-with-toml) describes the settings themselves.
+[README](../README.md#configuration) describes the settings themselves.
 
 ## Install the files as root
 
@@ -30,7 +30,9 @@ sudo install -m 0644 systemd/evict@.service systemd/evict@.timer /etc/systemd/sy
 sudo systemctl daemon-reload
 ```
 
-To upgrade, repeat all of them except the one that copies `config.example`, which would replace your settings.
+To upgrade, repeat all of them except the one that copies `config.example`, which would replace your settings. If
+`/etc/evict/config.toml` has a line `mode = "replace"`, delete it: evict no longer knows that key, and every run would
+fail. A file without that line has to [list every cache](../README.md#upgrading-an-existing-file) itself.
 
 | What | Where | Owner |
 |---|---|---|
@@ -45,7 +47,7 @@ The size index holds the cache sizes that `evict status` and `evict doctor` last
 With `size = "allocated"`, as in `config.example`, a run of the service removes the entries of the caches it trims, and
 the next `evict status` measures them again. Nothing is lost when the file is deleted.
 
-Run by hand without `--config`, `evict` still reads the user's own `~/.config/evict/`.
+Run by hand without `--config`, `evict` reads the user's own `~/.config/evict/`, which `evict init` writes.
 
 ## Try it before enabling the timer
 
