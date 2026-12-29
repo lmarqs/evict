@@ -143,6 +143,11 @@ func protectedDirs() []string {
 	return dirs
 }
 
+// pathCheck returns the check of a target's path that `evict run` makes.
+func pathCheck() func(t paths.Target) error {
+	return eviction.Runner{Caches: diskCaches{}, Protected: protectedDirs()}.Check
+}
+
 // screenPrune is pruneOne as the interactive screen calls it.
 func screenPrune(allocated bool) func(t paths.Target, dryRun bool) (eviction.Result, bool) {
 	return func(t paths.Target, dryRun bool) (eviction.Result, bool) { return pruneOne(t, dryRun, allocated) }

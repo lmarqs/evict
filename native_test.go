@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alexrios/evict/paths"
 )
 
 // badDirs returns paths that no native command may start for, by what is wrong with them.
@@ -167,5 +169,21 @@ func TestMissingDirectoriesAreSkipped(t *testing.T) {
 	}
 	if n := starts(); n != 0 {
 		t.Errorf("the command started %d times", n)
+	}
+}
+
+func TestPathCheck(t *testing.T) {
+	f := newRunFixture(t)
+	missing, dangling := filepath.Join(f.dir, "missing"), filepath.Join(f.dir, "dangling")
+	if err := os.Symlink(missing, dangling); err != nil {
+		t.Fatal(err)
+	}
+	native := paths.Target{Dir: dangling, PruneCmd: []string{"tidy"}, IsDirOnly: true}
+	if err := pathCheck()(native); err == nil || err.Error() != "broken link: "+dangling {
+		t.Errorf("got %v, want a broken link", err)
+	}
+	native.Dir = missing
+	if err := pathCheck()(native); err != nil {
+		t.Errorf("got %v for a missing path", err)
 	}
 }

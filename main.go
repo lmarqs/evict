@@ -417,8 +417,7 @@ func cmdDoctor(args []string) int {
 		}
 	}
 	if *fix {
-		check := eviction.Runner{Caches: diskCaches{}, Protected: protectedDirs()}.Check
-		return runDoctorFixes(findings, resolved.Targets, check, *cfgPath, *asJSON)
+		return runDoctorFixes(findings, resolved.Targets, pathCheck(), *cfgPath, *asJSON)
 	}
 
 	report := doctorReportJSON{Findings: make([]doctorFindingJSON, 0, len(findings))}
@@ -584,7 +583,7 @@ func cmdTUI(args []string) int {
 		fmt.Fprintf(os.Stderr, "evict: %v\n", err)
 		return 1
 	}
-	if err := tui.Run(context.Background(), resolved.Targets, checks, resolved.Allocated, screenPrune(resolved.Allocated)); err != nil {
+	if err := tui.Run(context.Background(), resolved.Targets, checks, resolved.Allocated, pathCheck(), screenPrune(resolved.Allocated)); err != nil {
 		fmt.Fprintf(os.Stderr, "evict tui: %v\n", err)
 		return 1
 	}
