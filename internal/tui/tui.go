@@ -332,7 +332,7 @@ func (m *model) renderCaches() string {
 			continue
 		}
 		state := "OK"
-		if r.target.MaxBytes > 0 && r.bytes > r.target.MaxBytes {
+		if r.target.OverLimit(r.bytes) {
 			state = "OVER"
 		}
 		fmt.Fprintf(&b, "%s%-10s %10s %10s  %-6s  %s\n",

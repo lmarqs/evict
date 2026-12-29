@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -200,7 +199,7 @@ func cmdStatus(args []string) int {
 			LimitBytes: t.MaxBytes,
 			Size:       doctor.FormatBytes(scan.TotalBytes),
 			Limit:      doctor.FormatBytes(t.MaxBytes),
-			OverLimit:  t.MaxBytes > 0 && scan.TotalBytes > t.MaxBytes,
+			OverLimit:  t.OverLimit(scan.TotalBytes),
 		})
 	}
 	report.Total = doctor.FormatBytes(report.TotalBytes)
@@ -397,7 +396,7 @@ func cmdDoctor(args []string) int {
 	asJSON := fs.Bool("json", false, "emit structured JSON to stdout")
 	fresh := fs.Bool("fresh", false, "bypass daemon/index and force a live scan")
 	cached := fs.Bool("cached", false, "allow static index.json snapshot when daemon is not running")
-	fix := fs.Bool("fix", false, "run suggested fix commands for warnings")
+	fix := fs.Bool("fix", false, "trim the caches over their limits")
 	cfgPath := fs.String("config", "", "path to TOML config file")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -409,17 +408,17 @@ func cmdDoctor(args []string) int {
 		return 1
 	}
 
+	if *fix {
+		return runDoctorFixes(resolved, *cfgPath, *asJSON)
+	}
+
 	findings := doctor.RunChecks(checks)
-	scans, errs := scanOrLookup(resolved.Targets, *fresh || *fix, *cached && !*fix, resolved.Allocated)
+	scans, errs := scanOrLookup(resolved.Targets, *fresh, *cached, resolved.Allocated)
 	for i, t := range resolved.Targets {
 		if f, ok := doctor.CheckTarget(t, scans[i], errs[i]); ok {
 			findings = append(findings, f)
 		}
 	}
-	if *fix {
-		return runDoctorFixes(findings, resolved.Targets, pathCheck(), *cfgPath, *asJSON)
-	}
-
 	report := doctorReportJSON{Findings: make([]doctorFindingJSON, 0, len(findings))}
 	for _, f := range findings {
 		report.Findings = append(report.Findings, doctorFindingJSON{
@@ -467,109 +466,36 @@ func cmdDoctor(args []string) int {
 	return 0
 }
 
-// runDoctorFixes starts the fix of each warning. A native target that check returns an error for gets that error as a
-// failed fix instead, also without a warning. The check comes right before the command, because an earlier fix may have
-// changed the path. The other targets' fix is `evict run`, which checks them itself.
-func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, check func(paths.Target) error, cfgPath string, asJSON bool) int {
+// runDoctorFixes trims the caches over their limits and reports each as a fix.
+func runDoctorFixes(resolved config.Resolved, cfgPath string, asJSON bool) int {
 	c := newColorizer(os.Stdout)
 	report := doctorFixReportJSON{Fixes: []doctorFixResultJSON{}}
-	seenCmds := make(map[string]bool)
-	targetDirs := make(map[string]string, len(targets))
-	unchecked := make(map[string]paths.Target)
-	for _, t := range targets {
-		name := "cache:" + t.Name
-		targetDirs[name] = t.Dir
-		if t.IsNative() {
-			unchecked[name] = t
-		}
-	}
-	passes := func(name string) bool {
-		t, ok := unchecked[name]
-		if !ok {
-			return true
-		}
-		delete(unchecked, name)
-		err := check(t)
-		if err == nil {
-			return true
-		}
-		report.Failed++
-		report.Fixes = append(report.Fixes, doctorFixResultJSON{Name: name, Error: err.Error()})
-		if !asJSON {
-			fmt.Printf("%s %-14s %v\n", c.red("[FAIL]"), name, err)
-		}
-		return false
-	}
-
-	for _, f := range findings {
-		if f.Status != doctor.StatusWarn || len(f.FixCmd) == 0 || !passes(f.Name) {
-			continue
-		}
-		args := f.FixCmd[1:]
-		bin := f.FixCmd[0]
-		if bin == "evict" && cfgPath != "" {
-			args = append(append([]string(nil), args...), "--config", cfgPath)
-		}
-		cmdKey := strings.Join(append([]string{bin}, args...), "\x00")
-		if seenCmds[cmdKey] {
-			continue
-		}
-		seenCmds[cmdKey] = true
-
-		cmdLine := strings.Join(append([]string{bin}, args...), " ")
-		report.Executed++
-
-		res := doctorFixResultJSON{
-			Name:    f.Name,
-			Command: cmdLine,
-			OK:      true,
-		}
-
-		isSelf := bin == "evict"
-		if isSelf {
-			if exe, err := os.Executable(); err == nil {
-				bin = exe
+	eviction.Runner{
+		Caches:    diskCaches{allocated: resolved.Allocated},
+		Commands:  processes{stdout: commandOutput(asJSON), stderr: os.Stderr},
+		Index:     sizeIndex{allocated: resolved.Allocated},
+		Protected: protectedDirs(),
+		Started:   func(eviction.Result) {},
+		Finished: func(r eviction.Result) {
+			fix := newDoctorFixResultJSON(r, cfgPath)
+			report.Fixes = append(report.Fixes, fix)
+			if fix.Command != "" {
+				report.Executed++
 			}
-		}
-
-		cmd := exec.Command(bin, args...)
-		if asJSON {
-			cmd.Stdout = os.Stderr
-			cmd.Stderr = os.Stderr
-		} else {
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-		}
-
-		if err := cmd.Run(); err != nil {
-			res.OK = false
-			res.Error = err.Error()
-			report.Failed++
+			if !fix.OK {
+				report.Failed++
+			}
 			if !asJSON {
-				fmt.Printf("%s %-14s %s: %v\n", c.red("[FAIL]"), f.Name, cmdLine, err)
+				printFix(c, r, fix)
 			}
-		} else if !asJSON {
-			fmt.Printf("%s %-14s %s\n", c.green("[OK  ]"), f.Name, cmdLine)
-		}
-		if !isSelf {
-			if dir, ok := targetDirs[f.Name]; ok {
-				_ = index.DeleteTarget(index.DefaultIndexPath(), dir)
-			}
-		}
-		report.Fixes = append(report.Fixes, res)
-	}
-	for _, t := range targets {
-		passes("cache:" + t.Name) // the targets without a fixable warning
-	}
+		},
+	}.Run(resolved.Targets, eviction.Options{Fix: true})
 
 	if asJSON {
 		if code := writeJSON(report); code != 0 {
 			return code
 		}
-		if report.Failed > 0 {
-			return 1
-		}
-		return 0
+		return min(report.Failed, 1)
 	}
 
 	if len(report.Fixes) == 0 {
@@ -582,6 +508,36 @@ func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, check fun
 	}
 	fmt.Printf("\n%s\n", c.green(fmt.Sprintf("%d fix(es) applied successfully.", report.Executed)))
 	return 0
+}
+
+// newDoctorFixResultJSON names `evict run`, the equivalent, as the command of a cache without a native one. The command
+// is empty for a native one that did not start.
+func newDoctorFixResultJSON(r eviction.Result, cfgPath string) doctorFixResultJSON {
+	command := r.Command
+	if !r.Target.IsNative() {
+		command = []string{"evict", "run"}
+		if cfgPath != "" {
+			command = append(command, "--config", cfgPath)
+		}
+	}
+	fix := doctorFixResultJSON{Name: "cache:" + r.Target.Name, Command: strings.Join(command, " "), OK: r.Err == nil}
+	if r.Err != nil {
+		fix.Error = r.Err.Error()
+	}
+	return fix
+}
+
+func printFix(c colorizer, r eviction.Result, fix doctorFixResultJSON) {
+	if fix.OK {
+		printFinished(r, false)
+		fmt.Printf("%s %-14s %s\n", c.green("[OK  ]"), fix.Name, fix.Command)
+		return
+	}
+	reason := fix.Error
+	if fix.Command != "" {
+		reason = fix.Command + ": " + reason
+	}
+	fmt.Printf("%s %-14s %s\n", c.red("[FAIL]"), fix.Name, reason)
 }
 
 func cmdTUI(args []string) int {

@@ -92,7 +92,7 @@ evict doctor --fix
 evict doctor --json
 ```
 
-`evict doctor --fix` skips checks that are already `OK` and executes every suggested command (such as `uv cache prune` or `pnpm store prune`), reporting pass/fail for each. A cache with a `prune_cmd` whose path `evict run` reports an [error](#refused-directories) for counts as a failed fix, and its command does not start.
+`evict doctor --fix` trims only the caches over their `max_size` and reports pass/fail for each: with the cache's `prune_cmd` (such as `uv cache prune` or `pnpm store prune`), or file by file as `evict run` does. It starts a command that several caches share only once. A command that is not installed is a failed fix. A cache that stays over its limit because its files are [in use](#files-in-use) is not. `--fix` does not run the `[[check]]` entries. A cache with a `prune_cmd` whose path `evict run` reports an [error](#refused-directories) for counts as a failed fix, and its command does not start.
 
 `evict doctor` exits with code `1` when one or more warnings are found, making it easy to wire into scripts or periodic checks.
 

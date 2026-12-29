@@ -45,7 +45,7 @@ type Finding struct {
 	Status     Status
 	Message    string
 	Suggestion string
-	FixCmd     []string // optional executable command applied by `doctor --fix`
+	FixCmd     []string // optional command that fixes the finding; `doctor --fix` does the same for its cache alone
 }
 
 // DefaultChecks returns the built-in diagnostic checks for the current OS.
@@ -109,7 +109,7 @@ func CheckTarget(t paths.Target, scan cache.ScanResult, err error) (Finding, boo
 	if !scan.Exists {
 		return Finding{}, false
 	}
-	if t.MaxBytes > 0 && scan.TotalBytes > t.MaxBytes {
+	if t.OverLimit(scan.TotalBytes) {
 		suggestion := "run: evict run"
 		fixCmd := []string{"evict", "run"}
 		if len(t.PruneCmd) > 0 {

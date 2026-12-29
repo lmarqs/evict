@@ -311,3 +311,57 @@ func TestRunReportsABrokenLinkOfANativeTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestRunFix(t *testing.T) {
+	uv := []string{"uv", "cache", "prune"}
+	files := func(dir string) Target { return Target{Dir: dir, MaxBytes: 10} }
+	native := func(dir string) Target { return Target{Dir: dir, MaxBytes: 10, PruneCmd: uv, IsDirOnly: true} }
+	missingBinary := native("/over")
+	missingBinary.PruneCmd = []string{"absent"}
+	unlimited := native("/over")
+	unlimited.MaxBytes = 0
+	evicts, starts := "evict /over age=0s min=0s bytes=10 dry=false", "run uv cache prune"
+
+	for name, tc := range map[string]struct {
+		targets []Target
+		log     []string
+		errs    []bool // of each result
+	}{
+		"files, over":            {[]Target{files("/over")}, []string{"forget /over", evicts, "record /over 5"}, []bool{false}},
+		"files, at the limit":    {[]Target{files("/at")}, []string{"forget /at"}, nil},
+		"files, broken":          {[]Target{files("/broken")}, []string{"forget /broken"}, nil},
+		"files, refused":         {[]Target{files("/home")}, []string{"forget /home"}, []bool{true}},
+		"files, refused, under":  {[]Target{files("/home/u")}, []string{"forget /home/u"}, nil},
+		"native, over":           {[]Target{native("/over")}, []string{"forget /over", starts, "forget /over"}, []bool{false}},
+		"native, at the limit":   {[]Target{native("/at")}, []string{"forget /at"}, nil},
+		"native, no limit":       {[]Target{unlimited}, []string{"forget /over"}, nil},
+		"native, missing":        {[]Target{native("/missing")}, []string{"forget /missing"}, nil},
+		"native, broken":         {[]Target{native("/broken")}, []string{"forget /broken"}, []bool{true}},
+		"native, refused, under": {[]Target{native("/home/u")}, []string{"forget /home/u"}, []bool{true}},
+		"native, no binary":      {[]Target{missingBinary}, []string{"forget /over", "run absent", "forget /over"}, []bool{true}},
+		"shared":                 {[]Target{native("/over"), native("/over2")}, []string{"forget /over", starts, "forget /over", "forget /over2"}, []bool{false}},
+		"shared, refused first":  {[]Target{native("/home"), native("/over")}, []string{"forget /home", "forget /over", starts, "forget /over"}, []bool{true, false}},
+		"shared, refused last":   {[]Target{native("/over"), native("/home")}, []string{"forget /over", starts, "forget /over", "forget /home"}, []bool{false, true}},
+		"shared, under first":    {[]Target{native("/at"), native("/over")}, []string{"forget /at", "forget /over", starts, "forget /over"}, []bool{false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakes{
+				sizes:     map[string]int64{"/over": 11, "/over2": 11, "/at": 10, "/broken": 11, "/home": 11, "/home/u": 1},
+				broken:    "/broken",
+				installed: []string{"uv"},
+				fails:     "absent",
+			}
+			results := Runner{
+				Caches: f, Commands: f, Index: f, Protected: []string{"/home/u"},
+				Started: func(Result) {}, Finished: func(Result) {},
+			}.Run(tc.targets, Options{Fix: true})
+			var errs []bool
+			for _, r := range results {
+				errs = append(errs, r.Err != nil)
+			}
+			if !slices.Equal(f.log, tc.log) || !slices.Equal(errs, tc.errs) {
+				t.Errorf("did %q with the errors %v\nwant %q with %v", f.log, errs, tc.log, tc.errs)
+			}
+		})
+	}
+}

@@ -57,6 +57,10 @@ type Runner struct {
 type Options struct {
 	DryRun bool
 	MaxAge time.Duration // replaces every target's own, unless zero
+	// Fix is for `evict doctor --fix`. It leaves out a cache that is not over its limit, starts a command that targets
+	// share only once, and makes a command that is not installed an error. An error about the path of a native target
+	// counts whatever its size.
+	Fix bool
 }
 
 // Result says what a run did to one target.
@@ -72,7 +76,17 @@ type Result struct {
 // too. One target's failure does not stop the next.
 func (r Runner) Run(targets []Target, opts Options) []Result {
 	results := []Result{}
+	var started [][]string
 	for _, t := range targets {
+		// A scan takes time, and the check has to come right before the command.
+		due := true
+		if opts.Fix {
+			due = r.overLimit(t)
+			r.Index.Forget(t.Dir) // the entry may hold an older size
+		}
+		if !due && !t.IsNative() {
+			continue
+		}
 		dir, exists, err := r.check(t)
 		if err != nil {
 			results = append(results, r.finish(Result{Target: t, Err: err}))
@@ -81,9 +95,16 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 		if !exists {
 			continue
 		}
+		if opts.Fix && slices.ContainsFunc(started, func(command []string) bool { return slices.Equal(command, t.PruneCmd) }) {
+			continue
+		}
+		if !due {
+			continue
+		}
 		run := r.evictFiles
 		if t.IsDirOnly {
 			run = r.runNative
+			started = append(started, t.PruneCmd)
 		}
 		if result, ok := run(t, dir, opts); ok {
 			results = append(results, result)
@@ -92,7 +113,13 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 	return results
 }
 
-// Check returns the error for which Run would start nothing for t, for a caller that starts its native command itself.
+// overLimit is false for a cache that is missing or that cannot be measured.
+func (r Runner) overLimit(t Target) bool {
+	bytes, exists, err := r.Caches.Size(t.Dir)
+	return err == nil && exists && t.OverLimit(bytes)
+}
+
+// Check returns the error for which Run would start nothing for t.
 func (r Runner) Check(t Target) error {
 	_, _, err := r.check(t)
 	return err
@@ -192,16 +219,16 @@ func (r Runner) runNative(t Target, dir string, opts Options) (Result, bool) {
 	if len(t.PruneCmd) == 0 {
 		return Result{}, false
 	}
-	if t.wipes() {
+	if t.wipes() && !opts.Fix { // Run has already measured it for a fix
 		bytes, exists, err := r.Caches.Size(dir)
 		if err != nil {
 			return r.finish(Result{Target: t, Err: asConfigured(err, t.Dir)}), true
 		}
-		if !exists || t.MaxBytes <= 0 || bytes <= t.MaxBytes {
+		if !exists || !t.OverLimit(bytes) {
 			return Result{}, false
 		}
 	}
-	if !r.Commands.Installed(t.PruneCmd[0]) {
+	if !opts.Fix && !r.Commands.Installed(t.PruneCmd[0]) {
 		return Result{}, false
 	}
 
