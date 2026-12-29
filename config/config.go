@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -373,8 +374,14 @@ func mergeChecks(base []CheckConfig, overrides []CheckConfig) ([]CheckConfig, er
 	return out, nil
 }
 
-// expandPath refuses an unset or empty variable, which would turn "$CACHE/x" into "/x".
+// droppedVariable matches what os.Expand removes without a call to its mapping: "${}", and "${" without an end.
+var droppedVariable = regexp.MustCompile(`\$\{(\}|[^}]*$)`)
+
+// expandPath refuses a malformed, unset or empty variable, which would turn "$CACHE/x" into "/x".
 func expandPath(p string) (string, error) {
+	if droppedVariable.MatchString(p) {
+		return "", fmt.Errorf("malformed variable in %q", p)
+	}
 	var unset string
 	p = os.Expand(p, func(name string) string {
 		value := os.Getenv(name)

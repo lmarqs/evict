@@ -191,7 +191,7 @@ suggestion = 'export MY_TOOL_CACHE_SIZE="2G"'
 Supported durations: Go durations (`720h`, `12h`) and days (`14d`, `30d`).  
 Supported sizes: `B`, `K`/`KB`/`KiB`, `M`/`MB`/`MiB`, `G`/`GB`/`GiB`, `T`/`TB`/`TiB`. A `max_size` without a unit is an error, except `"0"`, which means no limit.  
 Supported `[[check]]` types: `journald`, `docker`, `env`, and `command`.  
-Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`). A variable that is unset or empty is an error.
+Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`). A variable that is unset, empty or malformed (`${}`, or `${` without its `}`) is an error.
 
 ### What a size counts
 

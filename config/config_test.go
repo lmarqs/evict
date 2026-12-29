@@ -114,6 +114,11 @@ func TestParseRefusesRiskyTargets(t *testing.T) {
 	for _, tc := range []struct{ line, err string }{
 		{`path = "$EVICT_UNSET/x"`, `target "t" path: $EVICT_UNSET is not set`},
 		{`path = "${EVICT_EMPTY}/x"`, `target "t" path: $EVICT_EMPTY is not set`},
+		{`path = "${}/x"`, `target "t" path: malformed variable in "${}/x"`},
+		{`path = "/a${}/x"`, `target "t" path: malformed variable in "/a${}/x"`},
+		{`path = "/a/${"`, `target "t" path: malformed variable in "/a/${"`},
+		{`path = "/${EVICT_SET/x"`, `target "t" path: malformed variable in "/${EVICT_SET/x"`},
+		{`path = "$EVICT_SET/${EVICT_SET}/${x"`, `target "t" path: malformed variable in "$EVICT_SET/${EVICT_SET}/${x"`},
 		{`max_size = "60"`, `target "t" max_size: "60" has no unit, such as GiB`},
 	} {
 		if _, err := parse(tc.line); err == nil || !strings.Contains(err.Error(), tc.err) {
@@ -126,6 +131,9 @@ func TestParseRefusesRiskyTargets(t *testing.T) {
 		bytes     int64
 	}{
 		{`path = "$EVICT_SET/x"`, "/set/x", 0},
+		{`path = "/a${EVICT_SET}/x"`, "/a/set/x", 0},
+		{`path = "/a/$/b"`, "/a/$/b", 0}, // a directory may have this name
+		{`path = "/a/b$"`, "/a/b$", 0},
 		{`max_size = "0"`, "/t", 0},
 		{`max_size = "60B"`, "/t", 60},
 	} {
