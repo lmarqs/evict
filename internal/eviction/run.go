@@ -197,7 +197,7 @@ func (r Runner) runNative(t Target, dir string, opts Options) (Result, bool) {
 		if err != nil {
 			return r.finish(Result{Target: t, Err: asConfigured(err, t.Dir)}), true
 		}
-		if !exists || t.MaxBytes <= 0 || bytes <= t.MaxBytes {
+		if !exists || !t.OverLimit(bytes) {
 			return Result{}, false
 		}
 	}

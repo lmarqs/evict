@@ -109,7 +109,7 @@ func CheckTarget(t paths.Target, scan cache.ScanResult, err error) (Finding, boo
 	if !scan.Exists {
 		return Finding{}, false
 	}
-	if t.MaxBytes > 0 && scan.TotalBytes > t.MaxBytes {
+	if t.OverLimit(scan.TotalBytes) {
 		suggestion := "run: evict run"
 		fixCmd := []string{"evict", "run"}
 		if len(t.PruneCmd) > 0 {

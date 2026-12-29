@@ -200,7 +200,7 @@ func cmdStatus(args []string) int {
 			LimitBytes: t.MaxBytes,
 			Size:       doctor.FormatBytes(scan.TotalBytes),
 			Limit:      doctor.FormatBytes(t.MaxBytes),
-			OverLimit:  t.MaxBytes > 0 && scan.TotalBytes > t.MaxBytes,
+			OverLimit:  t.OverLimit(scan.TotalBytes),
 		})
 	}
 	report.Total = doctor.FormatBytes(report.TotalBytes)
