@@ -30,7 +30,7 @@ const targetsComment = `
 #   min_age    Keep the files used more recently, whatever max_age, --max-age and max_size say. Without it, none are
 #              kept for that. Linux with relatime records a read only about once a day, so a file that is read but never
 #              written may look older than it is.
-#   max_size   Delete the least recently used files over this size, such as "5GiB". A number without a unit counts bytes.
+#   max_size   A string such as "5GiB": delete the least recently used files over this size. "10" is 10 bytes.
 #              Without the line, or with "0", there is no limit.
 #   prune_cmd  Run this command instead of deleting files, such as ["brew", "cleanup", "--prune=30"].
 #              It runs when the cache is over max_size, or on each run without a max_size.
