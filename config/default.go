@@ -36,6 +36,8 @@ const targetsComment = `
 #   prune_cmd  Run this command instead of deleting files, such as ["brew", "cleanup", "--prune=30"].
 #              It cleans the directory that the tool chooses, whatever path says, so name that directory to the tool: as an
 #              argument, or as a variable in prune_env.
+#              "evict run" runs it each time, whatever the size. Only ["go", "clean", "-modcache"] waits until the cache is
+#              over max_size, because it empties the whole cache. "evict doctor --fix" runs any prune_cmd only over max_size.
 #   prune_env  The variables that prune_cmd gets besides those of evict, as they are, such as { GOMODCACHE = "/cache/mod" }.
 #   category, note   Text for you.
 #   os         Use the entry only on "linux" or only on "darwin".

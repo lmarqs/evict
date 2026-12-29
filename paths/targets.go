@@ -73,7 +73,7 @@ func DefaultTargets() []Target {
 
 	if home != "" {
 		pnpmStore := pnpmStoreDir(home)
-		add(Target{Name: "pnpm", Dir: pnpmStore, MaxAge: 30 * day, MaxBytes: 5 * GiB, PruneCmd: []string{"pnpm", "store", "prune", "--store-dir", pnpmStore}, IsDirOnly: true})
+		add(Target{Name: "pnpm", Dir: pnpmStore, MaxAge: 30 * day, MaxBytes: 5 * GiB, PruneCmd: []string{"pnpm", "store", "prune", "--store-dir", pnpmStore}, IsDirOnly: true, Note: "the command also deletes package metadata and old pnpm dlx downloads in the cache directory of pnpm"})
 		add(Target{Name: "npm", Dir: filepath.Join(home, ".npm"), MaxAge: 30 * day, MaxBytes: 3 * GiB})
 	}
 

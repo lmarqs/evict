@@ -59,6 +59,9 @@ func TestDefaultTOMLSpellsOutEachField(t *testing.T) {
 		"\nsize = \"apparent\"\n",
 		"\n[[target]]\nname = \"npm\"\npath = \"/home/u/.npm\"\nmax_age = \"30d\"\nmin_age = \"2h\"\nmax_size = \"3GiB\"\n",
 		"\nprune_cmd = [\"go\", \"clean\", \"-modcache\"]\nprune_env = { GOMODCACHE = \"/home/u/go/pkg/mod\" }\nnote = \"safe to re-download\"\n",
+		"\nnote = \"the command also deletes package metadata and old pnpm dlx downloads in the cache directory of pnpm\"\n",
+		"\"evict run\" runs it each time, whatever the size.",
+		"\"evict doctor --fix\" runs any prune_cmd only over max_size.",
 		"\n[[check]]\nname = \"docker\"\ntype = \"docker\"\nenabled = true\n",
 	} {
 		if !strings.Contains(written, want) {

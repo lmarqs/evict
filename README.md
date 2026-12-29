@@ -225,6 +225,13 @@ The command gets the variables of `prune_env` besides those of `evict`, and they
 
 `evict init` writes the commands of `go`, `uv` and `pnpm` this way. `pnpm store prune` also deletes the package metadata and the old `pnpm dlx` downloads in pnpm's cache directory, which is not the store.
 
+When the command runs:
+
+- `evict run`, and `x` in the TUI, run it each time, whatever the size of the cache. The exception is exactly `["go", "clean", "-modcache"]`: it empties the whole cache, so it runs only when the cache is over its `max_size`, and never without one.
+- `evict doctor --fix` runs any `prune_cmd` only when the cache is over its `max_size`.
+
+It does not run when `path` does not exist or is [refused](#refused-directories), or when the program is not installed.
+
 ### What a size counts
 
 The top-level key `size`, which goes above the first `[[target]]`, says what `max_size` and every reported size count:
