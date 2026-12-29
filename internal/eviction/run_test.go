@@ -26,7 +26,13 @@ var errBroken = errors.New("broken")
 
 func (f *fakes) logf(format string, args ...any) { f.log = append(f.log, fmt.Sprintf(format, args...)) }
 
-func (f *fakes) Exists(dir string) bool { _, ok := f.sizes[dir]; return ok }
+func (f *fakes) Check(dir string) (bool, error) {
+	if dir == f.broken {
+		return false, errBroken
+	}
+	_, ok := f.sizes[dir]
+	return ok, nil
+}
 
 // Resolve cannot look at /locked, and neither can Same.
 func (f *fakes) Resolve(dir string) (string, bool, error) {
@@ -37,7 +43,8 @@ func (f *fakes) Resolve(dir string) (string, bool, error) {
 	if to, ok := f.links[dir]; ok {
 		dir = to
 	}
-	return dir, f.Exists(dir) || dir == f.vanishes, nil
+	_, exists := f.sizes[dir]
+	return dir, exists || dir == f.vanishes, nil
 }
 
 func (f *fakes) Same(a, b string) (bool, error) {
@@ -96,20 +103,24 @@ func TestRun(t *testing.T) {
 		results int
 		err     error
 	}{
-		"files":                {target: files, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
-		"files, dry":           {target: files, opts: Options{DryRun: true}, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=true", "finished"}, results: 1},
-		"files, other age":     {target: files, opts: Options{MaxAge: time.Minute}, log: []string{"evict /c age=1m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
-		"files, missing":       {target: files, size: -1},
-		"files, broken":        {target: files, broken: true, log: []string{"finished", "forget /c"}, results: 1, err: errBroken},
-		"native":               {target: native, log: []string{"started", "run uv cache prune", "forget /c", "finished"}, results: 1},
-		"native, dry":          {target: native, opts: Options{DryRun: true}, log: []string{"started"}, results: 1},
-		"native, missing":      {target: native, size: -1},
-		"native, no binary":    {target: native, missing: true},
-		"native, fails":        {target: native, fails: true, log: []string{"started", "run uv cache prune", "finished", "forget /c"}, results: 1, err: errBroken},
-		"wiping, at the cap":   {target: wiping, size: 10},
-		"wiping, over the cap": {target: wiping, size: 11, log: []string{"started", "run go clean -modcache", "forget /c", "finished"}, results: 1},
-		"wiping, without cap":  {target: uncapped, size: 1 << 40},
-		"wiping, broken":       {target: wiping, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"files":                       {target: files, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
+		"files, dry":                  {target: files, opts: Options{DryRun: true}, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=true", "finished"}, results: 1},
+		"files, other age":            {target: files, opts: Options{MaxAge: time.Minute}, log: []string{"evict /c age=1m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
+		"files, missing":              {target: files, size: -1},
+		"files, broken":               {target: files, broken: true, log: []string{"finished", "forget /c"}, results: 1, err: errBroken},
+		"native":                      {target: native, log: []string{"started", "run uv cache prune", "forget /c", "finished"}, results: 1},
+		"native, dry":                 {target: native, opts: Options{DryRun: true}, log: []string{"started"}, results: 1},
+		"native, missing":             {target: native, size: -1},
+		"native, no binary":           {target: native, missing: true},
+		"native, fails":               {target: native, fails: true, log: []string{"started", "run uv cache prune", "finished", "forget /c"}, results: 1, err: errBroken},
+		"native, broken":              {target: native, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"native, broken, dry":         {target: native, opts: Options{DryRun: true}, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"native, broken, no binary":   {target: native, broken: true, missing: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"wiping, broken, without cap": {target: uncapped, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"wiping, at the cap":          {target: wiping, size: 10},
+		"wiping, over the cap":        {target: wiping, size: 11, log: []string{"started", "run go clean -modcache", "forget /c", "finished"}, results: 1},
+		"wiping, without cap":         {target: uncapped, size: 1 << 40},
+		"wiping, broken":              {target: wiping, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakes{sizes: map[string]int64{"/c": tc.size}, installed: []string{"uv", "go"}}

@@ -13,7 +13,9 @@ import (
 type Caches interface {
 	// Resolve returns the path of dir without symbolic links. A missing directory is exists=false, without an error.
 	Resolve(dir string) (real string, exists bool, err error)
-	Exists(dir string) bool
+	// Check returns an error for a path that leads to something else than a directory, or to one that cannot be read. A
+	// missing directory is exists=false, without an error.
+	Check(dir string) (exists bool, err error)
 	// Same reports whether a and b lead to the same directory, whatever their spelling and links. A missing one is the
 	// same as none; any other failure to look at them is an error.
 	Same(a, b string) (bool, error)
@@ -71,7 +73,7 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 	for _, t := range targets {
 		dir, exists, err := r.resolve(t.Dir)
 		if err != nil {
-			results = append(results, r.finish(Result{Target: t, Err: fmt.Errorf("refused: %w", err)}))
+			results = append(results, r.finish(Result{Target: t, Err: err}))
 			continue
 		}
 		if !exists {
@@ -88,9 +90,29 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 	return results
 }
 
-// resolve returns the real path of a directory, the only one to use after the check: a link in dir may change at any
-// time. It returns an error where a deletion would reach beyond a cache, or when it cannot tell.
+// Check returns the error for which Run would leave the target's directory alone, for a caller that starts a command
+// itself. A missing directory gives none.
+func (r Runner) Check(t Target) error {
+	dir, exists, err := r.resolve(t.Dir)
+	if err != nil || !exists {
+		return err
+	}
+	_, err = r.Caches.Check(dir)
+	return asConfigured(err, t.Dir)
+}
+
+// resolve is resolveSafe, with an error that says that evict refuses the directory.
 func (r Runner) resolve(dir string) (real string, exists bool, err error) {
+	real, exists, err = r.resolveSafe(dir)
+	if err != nil {
+		return "", false, fmt.Errorf("refused: %w", err)
+	}
+	return real, exists, nil
+}
+
+// resolveSafe returns the real path of a directory, the only one to use after the check: a link in dir may change at any
+// time. It returns an error where a deletion would reach beyond a cache, or when it cannot tell.
+func (r Runner) resolveSafe(dir string) (real string, exists bool, err error) {
 	if len(r.Protected) == 0 {
 		return "", false, errors.New("the home directory is unknown")
 	}
@@ -165,6 +187,11 @@ func (r Runner) runNative(t Target, dir string, opts Options) (Result, bool) {
 	if len(t.PruneCmd) == 0 {
 		return Result{}, false
 	}
+	if exists, err := r.Caches.Check(dir); err != nil {
+		return r.finish(Result{Target: t, Err: asConfigured(err, t.Dir)}), true
+	} else if !exists {
+		return Result{}, false
+	}
 	if t.wipes() {
 		bytes, exists, err := r.Caches.Size(dir)
 		if err != nil {
@@ -174,7 +201,7 @@ func (r Runner) runNative(t Target, dir string, opts Options) (Result, bool) {
 			return Result{}, false
 		}
 	}
-	if !r.Caches.Exists(dir) || !r.Commands.Installed(t.PruneCmd[0]) {
+	if !r.Commands.Installed(t.PruneCmd[0]) {
 		return Result{}, false
 	}
 

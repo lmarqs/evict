@@ -31,10 +31,7 @@ func (diskCaches) Resolve(dir string) (string, bool, error) {
 	return real, err == nil, err
 }
 
-func (diskCaches) Exists(dir string) bool {
-	_, err := os.Stat(dir)
-	return err == nil
-}
+func (diskCaches) Check(dir string) (bool, error) { return cache.CheckDir(dir) }
 
 func (diskCaches) Same(a, b string) (bool, error) {
 	infoA, errA := os.Stat(a)
