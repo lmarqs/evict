@@ -404,6 +404,24 @@ func TestRunExitCode(t *testing.T) {
 	}
 }
 
+func TestRunWithNothingToDoSucceeds(t *testing.T) {
+	f := newRunFixture(t)
+	config := filepath.Join(f.dir, "one.toml")
+	writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"mod-under\"\npath = %q\nmax_size = \"1MiB\"\nprune_cmd = [\"go\", \"clean\", \"-modcache\"]\n",
+		filepath.Join(f.dir, "mod-under")), 0o644)
+	code, stdout, stderr := capture(t, func() int { return cmdRun([]string{"--dry-run", "--json", "--config", config}) })
+	if code != 0 || !strings.Contains(stdout, `"results":[]`) {
+		t.Errorf("exit %d, want 0 and no results: %s%s", code, stdout, stderr)
+	}
+}
+
+func TestRunRejectsNegativeMaxAge(t *testing.T) {
+	code := cmdRun([]string{"--max-age", "-1h"})
+	if code != 2 {
+		t.Fatalf("expected exit 2 for negative --max-age, got %d", code)
+	}
+}
+
 func indexed(t *testing.T) string {
 	t.Helper()
 	store, err := index.Load(index.DefaultIndexPath())
