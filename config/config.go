@@ -377,13 +377,16 @@ func mergeChecks(base []CheckConfig, overrides []CheckConfig) ([]CheckConfig, er
 // droppedVariable matches what os.Expand removes without a call to its mapping: "${}", and "${" without an end.
 var droppedVariable = regexp.MustCompile(`\$\{(\}|[^}]*$)`)
 
-// expandPath refuses a malformed, unset or empty variable, which would turn "$CACHE/x" into "/x".
+// expandPath refuses a malformed, unset or empty variable, which would turn "$CACHE/x" into "/x". "$$" stands for "$".
 func expandPath(p string) (string, error) {
-	if droppedVariable.MatchString(p) {
+	if droppedVariable.MatchString(strings.ReplaceAll(p, "$$", "")) {
 		return "", fmt.Errorf("malformed variable in %q", p)
 	}
 	var unset string
 	p = os.Expand(p, func(name string) string {
+		if name == "$" { // os.Expand reads "$$" as a variable of this name
+			return "$"
+		}
 		value := os.Getenv(name)
 		if value == "" && unset == "" {
 			unset = name
