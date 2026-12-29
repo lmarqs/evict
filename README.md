@@ -195,39 +195,9 @@ Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`).
 
 ## Scheduling periodic runs
 
-### Linux (`systemd --user`)
+### Linux (`systemd`)
 
-`~/.config/systemd/user/evict.service`:
-
-```ini
-[Unit]
-Description=Trim stale developer caches
-
-[Service]
-Type=oneshot
-ExecStart=%h/.local/bin/evict run
-```
-
-`~/.config/systemd/user/evict.timer`:
-
-```ini
-[Unit]
-Description=Weekly evict run
-
-[Timer]
-OnCalendar=weekly
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-```
-
-Enable it:
-
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now evict.timer
-```
+[docs/service.md](docs/service.md) installs a system service and timer that trim a user's caches every hour, and that can delete only in that user's caches.
 
 ### macOS (`launchd`)
 
