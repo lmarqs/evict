@@ -62,6 +62,10 @@ func TestDefaultTargetsKeepDotDot(t *testing.T) {
 			env:  map[string]string{"HOME": "/home/u/", "XDG_CACHE_HOME": "/cache/"},
 			want: map[string]string{"npm": "/home/u/.npm", "uv": "/cache/uv"},
 		},
+		"no dot-dot": {
+			env:  map[string]string{"HOME": "/home//u/.", "XDG_CACHE_HOME": "/a/./b//..c/", "GOPATH": "//go"},
+			want: map[string]string{"npm": "/home/u/.npm", "uv": "/a/b/..c/uv", "go-mod": "/go/pkg/mod"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) { wantDirs(t, tc.env, tc.want) })
 	}

@@ -3,7 +3,9 @@ package paths
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,9 +81,12 @@ func DefaultTargets() []Target {
 	return targets
 }
 
-// join keeps a ".." in root, which filepath.Join would hide from the runner, which refuses it.
+// join is filepath.Join, except that it keeps a ".." in root for the runner to refuse.
 func join(root, rel string) string {
-	return strings.TrimRight(root, "/") + "/" + rel
+	if slices.Contains(strings.Split(root, "/"), "..") {
+		return root + "/" + rel
+	}
+	return filepath.Join(root, rel)
 }
 
 // xdgCacheDir resolves tools (like uv and zig) that follow XDG_CACHE_HOME / ~/.cache
