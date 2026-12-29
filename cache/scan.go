@@ -65,6 +65,26 @@ func (s *sizes) subtract(o sizes) {
 	s.allocated -= o.allocated
 }
 
+// CheckDir returns an error for a dir that no scan can measure: something else than a directory, or one that this process
+// may not list and enter. A missing dir is exists=false, without an error.
+func CheckDir(dir string) (exists bool, err error) {
+	info, err := os.Stat(dir)
+	if err == nil && !info.IsDir() {
+		return false, fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
+	}
+	if err == nil {
+		var f *os.File
+		if f, err = os.Open(dir); err == nil {
+			_ = f.Close()
+			_, err = os.Stat(dir + "/.") // fails when the names can be read, but not the files behind them
+		}
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // ScanTotals computes Exists and hardlink-deduplicated TotalBytes for dir without
 // allocating or retaining per-file FileEntry records.
 func ScanTotals(dir string) (ScanResult, error) {
@@ -87,16 +107,9 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 	var queue []dirTask
 	for i, dir := range dirs {
 		results[i] = ScanResult{Dir: dir}
-		info, err := os.Stat(dir)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			rootErrs[i] = fmt.Errorf("stat %s: %w", dir, err)
-			continue
-		}
-		if !info.IsDir() {
-			rootErrs[i] = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
+		exists, err := CheckDir(dir)
+		if err != nil || !exists {
+			rootErrs[i] = err
 			continue
 		}
 		results[i].Exists = true
@@ -254,15 +267,12 @@ func Scan(dir string) (ScanResult, error) {
 
 // scanPortable is Scan where no scanner is written for the system.
 func scanPortable(dir string) (ScanResult, error) {
-	info, err := os.Stat(dir)
+	exists, err := CheckDir(dir)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return ScanResult{Dir: dir, Exists: false}, nil
-		}
-		return ScanResult{}, fmt.Errorf("stat %s: %w", dir, err)
+		return ScanResult{}, err
 	}
-	if !info.IsDir() {
-		return ScanResult{}, fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
+	if !exists {
+		return ScanResult{Dir: dir}, nil
 	}
 
 	// filepath.WalkDir uses Lstat on the root, so it stops immediately when dir itself

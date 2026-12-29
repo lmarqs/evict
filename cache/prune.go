@@ -44,13 +44,11 @@ func Prune(in PruneInput) (PruneOutput, error) {
 	}
 	var remove func(FileEntry) error
 	if !in.DryRun {
-		var d deleter
-		if len(scan.Files) > 0 { // none in a directory that cannot be read, which would not open here either
-			if d, err = openDeleter(scan.root); err != nil {
-				return PruneOutput{}, err
-			}
-			defer d.close()
+		d, err := openDeleter(scan.root)
+		if err != nil {
+			return PruneOutput{}, err
 		}
+		defer d.close()
 		remove = d.remove
 	}
 	return eviction.Evict(scan.Files, scan.TotalBytes, eviction.Limits{MaxAge: in.MaxAge, MinAge: in.MinAge, MaxBytes: in.MaxBytes}, now, remove)
