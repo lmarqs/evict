@@ -104,7 +104,7 @@ func CheckTarget(t paths.Target, scan cache.ScanResult, err error) (Finding, boo
 		return Finding{
 			Name:    "cache:" + t.Name,
 			Status:  StatusWarn,
-			Message: fmt.Sprintf("could not scan %s: %v", t.Dir, err),
+			Message: err.Error(),
 		}, true
 	}
 	if !scan.Exists {

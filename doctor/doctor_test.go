@@ -3,6 +3,7 @@ package doctor
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +55,17 @@ func TestInspectDockerConfig(t *testing.T) {
 	}
 	if f := InspectDockerConfig(withGC); f.Status != StatusOK {
 		t.Fatalf("expected OK when builder.gc enabled, got %+v", f)
+	}
+}
+
+func TestParseJournaldNamesThePathOnce(t *testing.T) {
+	dir := t.TempDir()
+	dropInDir := filepath.Join(dir, "journald.conf.d")
+	if err := os.WriteFile(dropInDir, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ParseJournald(filepath.Join(dir, "journald.conf"), dropInDir)
+	if err == nil || strings.Count(err.Error(), dropInDir) != 1 {
+		t.Errorf("error %v, want one that names %s once", err, dropInDir)
 	}
 }

@@ -109,7 +109,7 @@ func walkLinux(dirs []string, collectFiles, uring bool) ([]ScanResult, []error) 
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			rootErrs[i] = fmt.Errorf("stat %s: %w", dir, err)
+			rootErrs[i] = err
 			continue
 		}
 		if !info.IsDir() {
@@ -453,7 +453,7 @@ func walkLinux(dirs []string, collectFiles, uring bool) ([]ScanResult, []error) 
 		}
 		if err := errors.Join(errList[i]...); err != nil {
 			results[i] = ScanResult{}
-			rootErrs[i] = fmt.Errorf("walk %s: %w", dirs[i], err)
+			rootErrs[i] = err
 		}
 	}
 	return results, rootErrs

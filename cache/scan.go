@@ -92,7 +92,7 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			rootErrs[i] = fmt.Errorf("stat %s: %w", dir, err)
+			rootErrs[i] = err
 			continue
 		}
 		if !info.IsDir() {
@@ -242,7 +242,7 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 		}
 		if err := errors.Join(errList[i]...); err != nil {
 			results[i] = ScanResult{}
-			rootErrs[i] = fmt.Errorf("walk %s: %w", dirs[i], err)
+			rootErrs[i] = err
 		}
 	}
 	return results, rootErrs
@@ -274,7 +274,7 @@ func scanPortable(dir string) (ScanResult, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return ScanResult{Dir: dir, Exists: false}, nil
 		}
-		return ScanResult{}, fmt.Errorf("stat %s: %w", dir, err)
+		return ScanResult{}, err
 	}
 	if !info.IsDir() {
 		return ScanResult{}, fmt.Errorf("not a directory: %s", dir)
@@ -329,7 +329,7 @@ func scanPortable(dir string) (ScanResult, error) {
 		return nil
 	})
 	if err != nil {
-		return ScanResult{}, fmt.Errorf("walk %s: %w", dir, err)
+		return ScanResult{}, err
 	}
 	return res, nil
 }
