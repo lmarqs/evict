@@ -30,10 +30,11 @@ sudo install -m 0644 systemd/evict@.service systemd/evict@.timer /etc/systemd/sy
 sudo systemctl daemon-reload
 ```
 
-To upgrade, repeat all of them except the one that copies `config.example`, which would replace your settings. Every run
-fails until `/etc/evict/config.toml` fits the new version. A file with a line `mode = "replace"` needs steps 1 and 2 of
+To upgrade, repeat all of them except the one that copies `config.example`, which would replace your settings. If
+`/etc/evict/config.toml` has a line `mode = "replace"`, every run fails until you follow steps 1 and 2 of
 [Upgrading an existing file](../README.md#upgrading-an-existing-file): delete that line, and correct entries such as a
-`prune_cmd` without a `max_size`. A file without that line needs all the steps, because it has to list every cache itself.
+`prune_cmd` without a `max_size`. A file without that line needs all the steps, because it has to list every cache
+itself; until then a run can succeed and trim only the caches that it lists.
 
 | What | Where | Owner |
 |---|---|---|
