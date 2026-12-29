@@ -417,7 +417,8 @@ func cmdDoctor(args []string) int {
 		}
 	}
 	if *fix {
-		return runDoctorFixes(findings, resolved.Targets, *cfgPath, *asJSON)
+		check := eviction.Runner{Caches: diskCaches{}, Protected: protectedDirs()}.Check
+		return runDoctorFixes(findings, resolved.Targets, check, *cfgPath, *asJSON)
 	}
 
 	report := doctorReportJSON{Findings: make([]doctorFindingJSON, 0, len(findings))}
@@ -467,17 +468,33 @@ func cmdDoctor(args []string) int {
 	return 0
 }
 
-func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, cfgPath string, asJSON bool) int {
+// runDoctorFixes starts the fix of each warning, except for a target that check returns an error for: that error is the
+// result of the fix.
+func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, check func(paths.Target) error, cfgPath string, asJSON bool) int {
 	c := newColorizer(os.Stdout)
 	report := doctorFixReportJSON{Fixes: []doctorFixResultJSON{}}
 	seenCmds := make(map[string]bool)
-	targetDirs := make(map[string]string, len(targets))
+	targetsByFinding := make(map[string]paths.Target, len(targets))
 	for _, t := range targets {
-		targetDirs["cache:"+t.Name] = t.Dir
+		targetsByFinding["cache:"+t.Name] = t
 	}
 
 	for _, f := range findings {
-		if f.Status != doctor.StatusWarn || len(f.FixCmd) == 0 {
+		if f.Status != doctor.StatusWarn {
+			continue
+		}
+		target, isTarget := targetsByFinding[f.Name]
+		if isTarget {
+			if err := check(target); err != nil {
+				report.Failed++
+				report.Fixes = append(report.Fixes, doctorFixResultJSON{Name: f.Name, Error: err.Error()})
+				if !asJSON {
+					fmt.Printf("%s %-14s %v\n", c.red("[FAIL]"), f.Name, err)
+				}
+				continue
+			}
+		}
+		if len(f.FixCmd) == 0 {
 			continue
 		}
 		args := f.FixCmd[1:]
@@ -526,10 +543,8 @@ func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, cfgPath s
 		} else if !asJSON {
 			fmt.Printf("%s %-14s %s\n", c.green("[OK  ]"), f.Name, cmdLine)
 		}
-		if !isSelf {
-			if dir, ok := targetDirs[f.Name]; ok {
-				_ = index.DeleteTarget(index.DefaultIndexPath(), dir)
-			}
+		if !isSelf && isTarget {
+			_ = index.DeleteTarget(index.DefaultIndexPath(), target.Dir)
 		}
 		report.Fixes = append(report.Fixes, res)
 	}
@@ -544,12 +559,12 @@ func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, cfgPath s
 		return 0
 	}
 
-	if report.Executed == 0 {
+	if len(report.Fixes) == 0 {
 		fmt.Println("No fixable warnings found.")
 		return 0
 	}
 	if report.Failed > 0 {
-		fmt.Printf("\n%s\n", c.red(fmt.Sprintf("%d of %d fix(es) failed.", report.Failed, report.Executed)))
+		fmt.Printf("\n%s\n", c.red(fmt.Sprintf("%d of %d fix(es) failed.", report.Failed, len(report.Fixes))))
 		return 1
 	}
 	fmt.Printf("\n%s\n", c.green(fmt.Sprintf("%d fix(es) applied successfully.", report.Executed)))

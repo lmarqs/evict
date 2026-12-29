@@ -89,3 +89,39 @@ func TestRunStartsNoCommandForABadDirectory(t *testing.T) {
 		t.Errorf("the command started %d times", n)
 	}
 }
+
+func TestDoctorFixStartsNoCommandForABadDirectory(t *testing.T) {
+	f := newRunFixture(t)
+	starts := countStarts(t, f)
+	for name, dir := range badDirs(t, f) {
+		config := nativeConfig(t, f, "count", dir)
+		code, out := combinedOutput(t, func() int { return cmdDoctor([]string{"--fix", "--config", config}) })
+		if code != 1 || !strings.Contains(out, "[FAIL] cache:t0") || !strings.Contains(out, "1 of 1 fix(es) failed.") {
+			t.Errorf("%s: exit %d, want 1 and one failure: %s", name, code, out)
+		}
+		code, stdout, stderr := capture(t, func() int { return cmdDoctor([]string{"--fix", "--json", "--config", config}) })
+		if code != 1 || !strings.Contains(stdout, `"ok":false,"error":"`) || !strings.Contains(stdout, `"failed":1,"executed":0`) {
+			t.Errorf("%s: exit %d, want 1 and one failure in the JSON: %s%s", name, code, stdout, stderr)
+		}
+	}
+	if n := starts(); n != 0 {
+		t.Errorf("the command started %d times", n)
+	}
+}
+
+func TestDoctorFixGoesOnAfterABadDirectory(t *testing.T) {
+	f := newRunFixture(t)
+	starts := countStarts(t, f)
+	good := filepath.Join(f.dir, "tidy")
+	for _, dirs := range [][]string{{f.dir, good}, {good, f.dir}} {
+		before := starts()
+		config := nativeConfig(t, f, "count", dirs...)
+		code, out := combinedOutput(t, func() int { return cmdDoctor([]string{"--fix", "--config", config}) })
+		if code != 1 || !strings.Contains(out, "refused: ") || !strings.Contains(out, "1 of 2 fix(es) failed.") {
+			t.Errorf("%q: exit %d, want 1 and one refusal: %s", dirs, code, out)
+		}
+		if n := starts() - before; n != 1 {
+			t.Errorf("%q: the command started %d times, want once for %s", dirs, n, good)
+		}
+	}
+}
