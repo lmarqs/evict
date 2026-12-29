@@ -248,7 +248,11 @@ func mergeTargets(base []paths.Target, overrides []TargetConfig) ([]paths.Target
 			t.Category = tc.Category
 		}
 		if tc.Path != "" {
-			t.Dir = expandPath(tc.Path)
+			dir, err := expandPath(tc.Path)
+			if err != nil {
+				return nil, fmt.Errorf("target %q path: %w", name, err)
+			}
+			t.Dir = dir
 		}
 		if tc.MaxAge != "" {
 			d, err := ParseDuration(tc.MaxAge)
@@ -258,7 +262,7 @@ func mergeTargets(base []paths.Target, overrides []TargetConfig) ([]paths.Target
 			t.MaxAge = d
 		}
 		if tc.MaxSize != "" {
-			b, err := ParseBytes(tc.MaxSize)
+			b, err := parseMaxSize(tc.MaxSize)
 			if err != nil {
 				return nil, fmt.Errorf("target %q max_size: %w", name, err)
 			}
@@ -346,19 +350,30 @@ func mergeChecks(base []CheckConfig, overrides []CheckConfig) ([]CheckConfig, er
 	return out, nil
 }
 
-func expandPath(p string) string {
-	p = os.ExpandEnv(p)
+// expandPath refuses an unset or empty variable, which would turn "$CACHE/x" into "/x".
+func expandPath(p string) (string, error) {
+	var unset string
+	p = os.Expand(p, func(name string) string {
+		value := os.Getenv(name)
+		if value == "" && unset == "" {
+			unset = name
+		}
+		return value
+	})
+	if unset != "" {
+		return "", fmt.Errorf("$%s is not set", unset)
+	}
 	if p == "~" {
 		if home, err := os.UserHomeDir(); err == nil {
-			return home
+			return home, nil
 		}
 	}
 	if rest, ok := strings.CutPrefix(p, "~/"); ok {
 		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, rest)
+			return filepath.Join(home, rest), nil
 		}
 	}
-	return p
+	return p, nil
 }
 
 var byteSuffixes = []struct {
@@ -431,6 +446,14 @@ func ParseBytes(s string) (int64, error) {
 		return 0, fmt.Errorf("byte size overflows int64: %q", s)
 	}
 	return int64(total), nil
+}
+
+// parseMaxSize refuses a number without a unit, because a limit of 60 bytes instead of 60 GiB empties the cache.
+func parseMaxSize(s string) (int64, error) {
+	if n, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil && n != 0 {
+		return 0, fmt.Errorf("%q has no unit, such as GiB", s)
+	}
+	return ParseBytes(s)
 }
 
 // DefaultTOML returns an annotated starter config.toml template.

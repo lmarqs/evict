@@ -70,7 +70,7 @@ func newRunFixture(t *testing.T) runFixture {
 name = "files"
 path = "DIR/files"
 max_age = "30d"
-max_size = "2000"
+max_size = "2000B"
 [[target]]
 name = "aged"
 path = "DIR/aged"
@@ -83,15 +83,15 @@ max_size = "1MiB"
 [[target]]
 name = "missing"
 path = "DIR/missing"
-max_size = "1"
+max_size = "1B"
 [[target]]
 name = "broken"
 path = "DIR/not-a-dir"
-max_size = "1"
+max_size = "1B"
 [[target]]
 name = "mod-over"
 path = "DIR/mod-over"
-max_size = "10"
+max_size = "10B"
 prune_cmd = ["go", "clean", "-modcache"]
 [[target]]
 name = "mod-under"
@@ -101,7 +101,7 @@ prune_cmd = ["go", "clean", "-modcache"]
 [[target]]
 name = "mod-broken"
 path = "DIR/not-a-dir"
-max_size = "1"
+max_size = "1B"
 prune_cmd = ["go", "clean", "-modcache"]
 [[target]]
 name = "tidy"

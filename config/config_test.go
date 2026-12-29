@@ -3,8 +3,11 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/alexrios/evict/paths"
 )
 
 func TestParseDurationAndBytes(t *testing.T) {
@@ -90,6 +93,45 @@ max_size = "1GiB"
 	}
 	if len(rep.Targets) != 1 || len(rep.Checks) != 0 {
 		t.Fatalf("expected 1 target and 0 checks in replace mode, got %d/%d", len(rep.Targets), len(rep.Checks))
+	}
+}
+
+func TestParseRefusesRiskyTargets(t *testing.T) {
+	t.Setenv("EVICT_SET", "/set")
+	t.Setenv("EVICT_EMPTY", "")
+	parse := func(line string) (paths.Target, error) {
+		config := "mode = \"replace\"\n[[target]]\nname = \"t\"\n" + line + "\n"
+		if !strings.HasPrefix(line, "path") {
+			config += "path = \"/t\"\n"
+		}
+		res, err := Parse([]byte(config), "test.toml")
+		if err != nil {
+			return paths.Target{}, err
+		}
+		return res.Targets[0], nil
+	}
+
+	for _, tc := range []struct{ line, err string }{
+		{`path = "$EVICT_UNSET/x"`, `target "t" path: $EVICT_UNSET is not set`},
+		{`path = "${EVICT_EMPTY}/x"`, `target "t" path: $EVICT_EMPTY is not set`},
+		{`max_size = "60"`, `target "t" max_size: "60" has no unit, such as GiB`},
+	} {
+		if _, err := parse(tc.line); err == nil || !strings.Contains(err.Error(), tc.err) {
+			t.Errorf("%s: error %v, want %s", tc.line, err, tc.err)
+		}
+	}
+
+	for _, tc := range []struct {
+		line, dir string
+		bytes     int64
+	}{
+		{`path = "$EVICT_SET/x"`, "/set/x", 0},
+		{`max_size = "0"`, "/t", 0},
+		{`max_size = "60B"`, "/t", 60},
+	} {
+		if got, err := parse(tc.line); err != nil || got.Dir != tc.dir || got.MaxBytes != tc.bytes {
+			t.Errorf("%s: got %+v, %v, want path %s and %d bytes", tc.line, got, err, tc.dir, tc.bytes)
+		}
 	}
 }
 
