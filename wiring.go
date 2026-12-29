@@ -115,6 +115,11 @@ func protectedDirs() []string {
 	return dirs
 }
 
+// screenPrune is pruneOne as the interactive screen calls it.
+func screenPrune(allocated bool) func(t paths.Target, dryRun bool) (eviction.Result, bool) {
+	return func(t paths.Target, dryRun bool) (eviction.Result, bool) { return pruneOne(t, dryRun, allocated) }
+}
+
 // pruneOne holds one target to its limits as `evict run` does, printing nothing. False means that there was nothing to
 // do. A failed command's own message replaces its exit status as the error.
 func pruneOne(t paths.Target, dryRun, allocated bool) (eviction.Result, bool) {

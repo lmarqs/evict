@@ -568,10 +568,7 @@ func cmdTUI(args []string) int {
 		fmt.Fprintf(os.Stderr, "evict: %v\n", err)
 		return 1
 	}
-	prune := func(t paths.Target, dryRun bool) (eviction.Result, bool) {
-		return pruneOne(t, dryRun, resolved.Allocated)
-	}
-	if err := tui.Run(context.Background(), resolved.Targets, checks, resolved.Allocated, prune); err != nil {
+	if err := tui.Run(context.Background(), resolved.Targets, checks, resolved.Allocated, screenPrune(resolved.Allocated)); err != nil {
 		fmt.Fprintf(os.Stderr, "evict tui: %v\n", err)
 		return 1
 	}

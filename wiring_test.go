@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexrios/evict/cache"
+	"github.com/alexrios/evict/index"
+	"github.com/alexrios/evict/internal/eviction"
 	"github.com/alexrios/evict/paths"
 )
 
@@ -108,6 +111,45 @@ func TestRunCountsAllocatedDiskSpace(t *testing.T) {
 		}
 		if got := indexed(t); got != tc.indexed {
 			t.Errorf("%q: index %q, want %q", tc.size, got, tc.indexed)
+		}
+	}
+}
+
+func TestScreenPruneDeletesNothingInADryRun(t *testing.T) {
+	f := newRunFixture(t)
+	target := paths.Target{Name: "aged", Dir: filepath.Join(f.dir, "aged"), MaxAge: 24 * time.Hour}
+	old := filepath.Join(target.Dir, "old")
+	for _, dryRun := range []bool{true, false} {
+		r, ran := screenPrune(false)(target, dryRun)
+		if !ran || r.Err != nil || r.Outcome.RemovedFiles != 1 || r.Outcome.DryRun != dryRun {
+			t.Errorf("dry=%v: ran=%v, %+v, want one file", dryRun, ran, r)
+		}
+		if _, err := os.Stat(old); (err == nil) != dryRun {
+			t.Errorf("dry=%v: stat %v", dryRun, err)
+		}
+	}
+}
+
+func TestDiskCachesKeepAYoungFile(t *testing.T) {
+	f := newRunFixture(t)
+	dir := filepath.Join(f.dir, "under") // one file, an hour old
+	for minAge, removed := range map[time.Duration]int{2 * time.Hour: 0, 0: 1} {
+		out, err := diskCaches{}.Evict(dir, eviction.Limits{MinAge: minAge, MaxBytes: 1}, true)
+		if err != nil || out.RemovedFiles != removed {
+			t.Errorf("minimum age %s: %+v, %v, want %d files removed", minAge, out, err, removed)
+		}
+	}
+}
+
+func TestSizeIndexForgetsAnEntryItCannotKeepWhole(t *testing.T) {
+	newRunFixture(t)
+	for allocated, want := range map[bool]string{true: "", false: "/c exists=true bytes=5\n"} {
+		if err := index.UpdateTarget(index.DefaultIndexPath(), "/c", cache.ScanResult{Exists: true, TotalBytes: 9, AllocatedBytes: 9}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		sizeIndex{allocated: allocated}.Record("/c", 5)
+		if got := indexed(t); got != want {
+			t.Errorf("allocated=%v: index %q, want %q", allocated, got, want)
 		}
 	}
 }
