@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -185,7 +186,6 @@ func cmdStatus(args []string) int {
 		scan, err := scans[i], errs[i]
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "warn: %s: %v\n", t.Name, err)
-			continue
 		}
 		if !scan.Exists {
 			continue
@@ -344,13 +344,17 @@ func printStarted(r eviction.Result, dryRun bool) {
 }
 
 func printFinished(r eviction.Result, dryRun bool) {
+	unreadable, ok := errors.AsType[eviction.UnreadableError](r.Err)
+	partly := ok && !unreadable.Whole
+	if !r.Target.IsDirOnly && (r.Err == nil || partly) {
+		printOutcome(r, dryRun)
+	}
 	if r.Err != nil {
 		fmt.Fprintf(os.Stderr, "[WARN] %-10s %v\n", r.Target.Name, r.Err)
-		return
 	}
-	if r.Target.IsDirOnly {
-		return
-	}
+}
+
+func printOutcome(r eviction.Result, dryRun bool) {
 	verb := "reclaimed"
 	if dryRun {
 		verb = "would reclaim"

@@ -11,9 +11,11 @@ import (
 // fakes stands in for the disk, the native commands and the index, and logs what each is asked to change.
 type fakes struct {
 	sizes  map[string]int64 // the directories that exist
-	broken string           // the directory that cannot be read
+	broken string           // the directory that cannot be measured
 	fails  string           // the native command that fails
 	log    []string
+
+	unreadable error // what comes with every size and outcome
 }
 
 var errBroken = errors.New("broken")
@@ -25,7 +27,7 @@ func (f *fakes) Size(dir string) (int64, bool, error) {
 		return 0, false, errBroken
 	}
 	bytes, ok := f.sizes[dir]
-	return bytes, ok, nil
+	return bytes, ok, f.unreadable
 }
 
 func (f *fakes) Evict(dir string, limits Limits, dryRun bool) (Outcome, error) {
@@ -34,7 +36,7 @@ func (f *fakes) Evict(dir string, limits Limits, dryRun bool) (Outcome, error) {
 	}
 	f.logf("evict %s age=%s min=%s bytes=%d dry=%v", dir, limits.MaxAge, limits.MinAge, limits.MaxBytes, dryRun)
 	_, ok := f.sizes[dir]
-	return Outcome{Exists: ok, AfterBytes: 5}, nil
+	return Outcome{Exists: ok, AfterBytes: 5}, f.unreadable
 }
 
 func (f *fakes) Run(command []string) error {

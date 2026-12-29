@@ -211,7 +211,7 @@ The words of `prune_cmd` are used as written: `~` and `$HOME` mean nothing there
 
 With a `max_size`, `evict run`, `x` in the TUI and `evict doctor --fix` run a `prune_cmd` when its cache is over that size. Without one, or with `max_size = "0"`, each `evict run` and each `x` runs it, and `evict doctor --fix` does not. `max_age` and `--max-age` have no effect on it.
 
-It does not run when `path` does not exist, or when `evict` [cannot measure](#which-directory-a-path-names) the cache. A command that fails or is not installed makes `evict run` exit with code `1`; the other targets still run.
+It does not run when `path` does not exist, or when `evict` [cannot measure](#which-directory-a-path-names) the cache. A missing read permission stops it only when the size matters: a command without a `max_size` still runs, and so does one whose cache is over its `max_size` by the files that `evict` can read. A command that fails or is not installed makes `evict run` exit with code `1`; the other targets still run.
 
 ### What a size counts
 
@@ -230,7 +230,7 @@ The last use of a file is its last read or write, whichever is later. Linux with
 
 `evict` trims the directory that `path` leads to, whichever that is, and deletes only files below it. It follows the links in `path` itself, but not the links inside the directory. A relative `path` starts at the directory in which `evict` runs.
 
-A `path` that does not exist is skipped. When `evict` cannot measure a `path`, for example because it leads to a file, it reports an error: `evict run` still handles the other targets and exits with code `1`, also with `--dry-run`.
+A `path` that does not exist is skipped. When `evict` cannot measure a `path`, for example because it leads to a file, it reports an error: `evict run` still handles the other targets and exits with code `1`, also with `--dry-run`. A directory that `evict` has no permission to read is such an error too. When it is only a part of the cache, `evict` still counts and trims the files that it can read, and the error names the first directory whose size is missing and counts any others.
 
 ## Scheduling periodic runs
 

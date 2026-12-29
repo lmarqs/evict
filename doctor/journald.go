@@ -147,7 +147,7 @@ func ParseJournald(confPath, dropInDir string) (JournaldLimits, error) {
 	if _, err := os.Stat(confPath); err == nil {
 		files = append(files, confPath)
 	} else if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, os.ErrPermission) {
-		return JournaldLimits{}, fmt.Errorf("stat %s: %w", confPath, err)
+		return JournaldLimits{}, err
 	}
 	if entries, err := os.ReadDir(dropInDir); err == nil {
 		var dropIns []string
@@ -160,7 +160,7 @@ func ParseJournald(confPath, dropInDir string) (JournaldLimits, error) {
 		slices.Sort(dropIns)
 		files = append(files, dropIns...)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return JournaldLimits{}, fmt.Errorf("read %s: %w", dropInDir, err)
+		return JournaldLimits{}, err
 	}
 
 	var limits JournaldLimits
@@ -170,7 +170,7 @@ func ParseJournald(confPath, dropInDir string) (JournaldLimits, error) {
 			if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
 				continue
 			}
-			return JournaldLimits{}, fmt.Errorf("read %s: %w", f, err)
+			return JournaldLimits{}, err
 		}
 		applyJournaldConfig(&limits, string(data))
 	}

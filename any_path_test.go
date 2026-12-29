@@ -141,3 +141,46 @@ func TestACacheThatCannotBeMeasuredIsAnError(t *testing.T) {
 		t.Errorf("the command started %d times", n)
 	}
 }
+
+func TestAnErrorNamesThePathOfTheCacheOnce(t *testing.T) {
+	for name, tc := range map[string]string{
+		"link loop":         "DIR/zz-loop",
+		"file":              "DIR/zz-file",
+		"file with a slash": "DIR/zz-file/",
+		"path below a file": "DIR/zz-file/zz-x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRunFixture(t)
+			loop := filepath.Join(f.dir, "zz-loop")
+			if err := os.Symlink(loop, loop); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(f.dir, "zz-file"), "", 0o644)
+			path := strings.ReplaceAll(tc, "DIR", f.dir)
+			config := filepath.Join(f.dir, "one.toml")
+			writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"zz-target\"\npath = %q\nmax_size = \"1B\"\n", path), 0o644)
+
+			for command, c := range map[string]struct {
+				run  func() int
+				code int
+			}{
+				"run":            {func() int { return cmdRun([]string{"--config", config}) }, 1},
+				"run --dry-run":  {func() int { return cmdRun([]string{"--dry-run", "--config", config}) }, 1},
+				"status --fresh": {func() int { return cmdStatus([]string{"--fresh", "--config", config}) }, 0},
+				"doctor --fresh": {func() int { return cmdDoctor([]string{"--fresh", "--config", config}) }, 1},
+				"doctor --fix":   {func() int { return cmdDoctor([]string{"--fix", "--config", config}) }, 1},
+			} {
+				code, out := combinedOutput(t, c.run)
+				var lines []string
+				for line := range strings.Lines(out) {
+					if strings.Contains(line, "zz-target") {
+						lines = append(lines, line)
+					}
+				}
+				if code != c.code || len(lines) != 1 || strings.Count(lines[0], path) != 1 {
+					t.Errorf("%s: exit %d, want %d and one line that names %s once: %s", command, code, c.code, path, out)
+				}
+			}
+		})
+	}
+}

@@ -3,7 +3,10 @@ package tui
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/thebanri/limoni"
@@ -75,5 +78,41 @@ func TestDescribe(t *testing.T) {
 		if got := describe(tc.target, tc.result, tc.ran, tc.dryRun); got != tc.want {
 			t.Errorf("got  %q\nwant %q", got, tc.want)
 		}
+	}
+}
+
+func TestAPartlyUnreadableCacheKeepsItsSize(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	if err := os.WriteFile(filepath.Join(dir, "file"), make([]byte, 100), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	snapshot := collectSnapshot([]paths.Target{{Name: "part", Dir: dir}, {Name: "whole", Dir: locked}}, nil, false, "")
+	m := &model{rows: snapshot.rows, cursor: -1}
+	var got [][]string
+	for line := range strings.Lines(m.renderCaches()) {
+		got = append(got, strings.Fields(line))
+	}
+	want := [][]string{
+		{"TARGET", "SIZE", "LIMIT", "STATE", "PATH"},
+		{"part", "100", "B", "0", "B", "ERR", dir},
+		{"whole", "?", "0", "B", "ERR", "cannot", "read", locked + ":", "permission", "denied"},
+	}
+	if !slices.EqualFunc(got, want, slices.Equal) || snapshot.totalBytes != 100 {
+		t.Errorf("total %d, want 100; got rows %q\nwant %q", snapshot.totalBytes, got, want)
+	}
+	if len(snapshot.findings) != 2 || !strings.Contains(snapshot.findings[0].Message, "cannot read "+locked) {
+		t.Errorf("findings %+v, want the reason", snapshot.findings)
 	}
 }
