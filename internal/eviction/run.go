@@ -13,7 +13,11 @@ import (
 type Caches interface {
 	// Resolve returns the path of dir without symbolic links. A missing directory is exists=false, without an error.
 	Resolve(dir string) (real string, exists bool, err error)
-	Exists(dir string) bool
+	// Check returns ErrNotDirectory for a path that leads to something else. A missing directory is exists=false, without
+	// an error.
+	Check(dir string) (exists bool, err error)
+	// CheckLink returns an error when dir is a symbolic link whose target is missing.
+	CheckLink(dir string) error
 	// Same reports whether a and b lead to the same directory, whatever their spelling and links. A missing one is the
 	// same as none; any other failure to look at them is an error.
 	Same(a, b string) (bool, error)
@@ -69,9 +73,9 @@ type Result struct {
 func (r Runner) Run(targets []Target, opts Options) []Result {
 	results := []Result{}
 	for _, t := range targets {
-		dir, exists, err := r.resolve(t.Dir)
+		dir, exists, err := r.check(t)
 		if err != nil {
-			results = append(results, r.finish(Result{Target: t, Err: fmt.Errorf("refused: %w", err)}))
+			results = append(results, r.finish(Result{Target: t, Err: err}))
 			continue
 		}
 		if !exists {
@@ -86,6 +90,29 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 		}
 	}
 	return results
+}
+
+// Check returns the error for which Run would start nothing for t, for a caller that starts its native command itself.
+func (r Runner) Check(t Target) error {
+	_, _, err := r.check(t)
+	return err
+}
+
+// check resolves the directory of t. For a native target, it must also be one: the command would not notice a file or a
+// broken link.
+func (r Runner) check(t Target) (dir string, exists bool, err error) {
+	dir, exists, err = r.resolve(t.Dir)
+	if err != nil {
+		return "", false, fmt.Errorf("refused: %w", err)
+	}
+	if !t.IsNative() {
+		return dir, exists, nil
+	}
+	if !exists {
+		return "", false, r.Caches.CheckLink(t.Dir)
+	}
+	exists, err = r.Caches.Check(dir)
+	return dir, exists, asConfigured(err, t.Dir)
 }
 
 // resolve returns the real path of a directory, the only one to use after the check: a link in dir may change at any
@@ -174,7 +201,7 @@ func (r Runner) runNative(t Target, dir string, opts Options) (Result, bool) {
 			return Result{}, false
 		}
 	}
-	if !r.Caches.Exists(dir) || !r.Commands.Installed(t.PruneCmd[0]) {
+	if !r.Commands.Installed(t.PruneCmd[0]) {
 		return Result{}, false
 	}
 

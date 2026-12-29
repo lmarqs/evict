@@ -23,6 +23,9 @@ type Target struct {
 	IsDirOnly bool // true if Dir is inspected/reported but not file-evicted directly
 }
 
+// IsNative reports whether a command of the target trims it, instead of evict.
+func (t Target) IsNative() bool { return t.IsDirOnly && len(t.PruneCmd) > 0 }
+
 // wipes reports whether the target's native command empties the whole cache, so that it may run only over MaxBytes.
 func (t Target) wipes() bool {
 	return slices.Equal(t.PruneCmd, []string{"go", "clean", "-modcache"})

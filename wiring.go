@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -31,9 +32,28 @@ func (diskCaches) Resolve(dir string) (string, bool, error) {
 	return real, err == nil, err
 }
 
-func (diskCaches) Exists(dir string) bool {
-	_, err := os.Stat(dir)
-	return err == nil
+func (diskCaches) Check(dir string) (bool, error) {
+	info, err := os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err == nil && !info.IsDir() {
+		err = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
+	}
+	return err == nil, err
+}
+
+func (diskCaches) CheckLink(dir string) error {
+	dir = filepath.Clean(dir) // with a slash at the end, Lstat would follow the link
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("broken link: %s", dir)
+	}
+	return nil
 }
 
 func (diskCaches) Same(a, b string) (bool, error) {
@@ -121,6 +141,11 @@ func protectedDirs() []string {
 		}
 	}
 	return dirs
+}
+
+// pathCheck returns the check of a target's path that `evict run` makes.
+func pathCheck() func(t paths.Target) error {
+	return eviction.Runner{Caches: diskCaches{}, Protected: protectedDirs()}.Check
 }
 
 // screenPrune is pruneOne as the interactive screen calls it.

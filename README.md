@@ -92,7 +92,7 @@ evict doctor --fix
 evict doctor --json
 ```
 
-`evict doctor --fix` skips checks that are already `OK` and executes every suggested command (such as `uv cache prune` or `pnpm store prune`), reporting pass/fail for each.
+`evict doctor --fix` skips checks that are already `OK` and executes every suggested command (such as `uv cache prune` or `pnpm store prune`), reporting pass/fail for each. A cache with a `prune_cmd` whose path `evict run` reports an [error](#refused-directories) for counts as a failed fix, and its command does not start.
 
 `evict doctor` exits with code `1` when one or more warnings are found, making it easy to wire into scripts or periodic checks.
 
@@ -218,9 +218,11 @@ They refuse every target when they cannot tell where home is: `$HOME` is not an 
 
 The links in a path are followed once, before this check. `evict` then stays in the directory that it checked, even when a link is changed during the run.
 
-A refused target makes `evict run` exit with code `1`, also with `--dry-run`; the other targets still run.
+A path that leads to a file is an error too. For a target with a `prune_cmd`, so is a symbolic link whose target is missing. The command does not start in either case.
 
-Any other directory is accepted, `~/Documents` included, so check each `path` with `evict run --dry-run` first. A target with a `prune_cmd` works on the directory its tool is configured with, whatever `path` says. The check belongs to the two commands: a Go program that calls `cache.Prune` does not get it.
+A refused target makes `evict run` exit with code `1`, also with `--dry-run`; the other targets still run. `evict doctor --fix` checks every target with a `prune_cmd` in the same way.
+
+Any other directory is accepted, `~/Documents` included, so check each `path` with `evict run --dry-run` first. A target with a `prune_cmd` works on the directory its tool is configured with, whatever `path` says. The check belongs to these commands: a Go program that calls `cache.Prune` does not get it.
 
 ## Scheduling periodic runs
 

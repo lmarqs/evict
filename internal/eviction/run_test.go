@@ -16,6 +16,7 @@ type fakes struct {
 	links     map[string]string // where the links lead
 	broken    string            // the directory that cannot be read
 	vanishes  string            // the directory that is gone once it was resolved
+	dangling  string            // the link whose target is missing
 	installed []string
 	fails     string // the native command that fails
 	checked   []string
@@ -26,7 +27,13 @@ var errBroken = errors.New("broken")
 
 func (f *fakes) logf(format string, args ...any) { f.log = append(f.log, fmt.Sprintf(format, args...)) }
 
-func (f *fakes) Exists(dir string) bool { _, ok := f.sizes[dir]; return ok }
+func (f *fakes) Check(dir string) (bool, error) {
+	if dir == f.broken {
+		return false, errBroken
+	}
+	_, ok := f.sizes[dir]
+	return ok, nil
+}
 
 // Resolve cannot look at /locked, and neither can Same.
 func (f *fakes) Resolve(dir string) (string, bool, error) {
@@ -37,7 +44,15 @@ func (f *fakes) Resolve(dir string) (string, bool, error) {
 	if to, ok := f.links[dir]; ok {
 		dir = to
 	}
-	return dir, f.Exists(dir) || dir == f.vanishes, nil
+	_, exists := f.sizes[dir]
+	return dir, exists || dir == f.vanishes, nil
+}
+
+func (f *fakes) CheckLink(dir string) error {
+	if dir == f.dangling {
+		return errBroken
+	}
+	return nil
 }
 
 func (f *fakes) Same(a, b string) (bool, error) {
@@ -96,20 +111,24 @@ func TestRun(t *testing.T) {
 		results int
 		err     error
 	}{
-		"files":                {target: files, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
-		"files, dry":           {target: files, opts: Options{DryRun: true}, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=true", "finished"}, results: 1},
-		"files, other age":     {target: files, opts: Options{MaxAge: time.Minute}, log: []string{"evict /c age=1m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
-		"files, missing":       {target: files, size: -1},
-		"files, broken":        {target: files, broken: true, log: []string{"finished", "forget /c"}, results: 1, err: errBroken},
-		"native":               {target: native, log: []string{"started", "run uv cache prune", "forget /c", "finished"}, results: 1},
-		"native, dry":          {target: native, opts: Options{DryRun: true}, log: []string{"started"}, results: 1},
-		"native, missing":      {target: native, size: -1},
-		"native, no binary":    {target: native, missing: true},
-		"native, fails":        {target: native, fails: true, log: []string{"started", "run uv cache prune", "finished", "forget /c"}, results: 1, err: errBroken},
-		"wiping, at the cap":   {target: wiping, size: 10},
-		"wiping, over the cap": {target: wiping, size: 11, log: []string{"started", "run go clean -modcache", "forget /c", "finished"}, results: 1},
-		"wiping, without cap":  {target: uncapped, size: 1 << 40},
-		"wiping, broken":       {target: wiping, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"files":                       {target: files, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
+		"files, dry":                  {target: files, opts: Options{DryRun: true}, log: []string{"evict /c age=1h0m0s min=2h0m0s bytes=10 dry=true", "finished"}, results: 1},
+		"files, other age":            {target: files, opts: Options{MaxAge: time.Minute}, log: []string{"evict /c age=1m0s min=2h0m0s bytes=10 dry=false", "record /c 5", "finished"}, results: 1},
+		"files, missing":              {target: files, size: -1},
+		"files, broken":               {target: files, broken: true, log: []string{"finished", "forget /c"}, results: 1, err: errBroken},
+		"native":                      {target: native, log: []string{"started", "run uv cache prune", "forget /c", "finished"}, results: 1},
+		"native, dry":                 {target: native, opts: Options{DryRun: true}, log: []string{"started"}, results: 1},
+		"native, missing":             {target: native, size: -1},
+		"native, no binary":           {target: native, missing: true},
+		"native, fails":               {target: native, fails: true, log: []string{"started", "run uv cache prune", "finished", "forget /c"}, results: 1, err: errBroken},
+		"native, broken":              {target: native, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"native, broken, dry":         {target: native, opts: Options{DryRun: true}, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"native, broken, no binary":   {target: native, broken: true, missing: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"wiping, broken, without cap": {target: uncapped, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
+		"wiping, at the cap":          {target: wiping, size: 10},
+		"wiping, over the cap":        {target: wiping, size: 11, log: []string{"started", "run go clean -modcache", "forget /c", "finished"}, results: 1},
+		"wiping, without cap":         {target: uncapped, size: 1 << 40},
+		"wiping, broken":              {target: wiping, broken: true, log: []string{"finished"}, results: 1, err: errBroken},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakes{sizes: map[string]int64{"/c": tc.size}, installed: []string{"uv", "go"}}
@@ -269,5 +288,26 @@ func TestRunGoesOnAfterAFailure(t *testing.T) {
 		Run([]Target{{Name: "bad", Dir: "/bad"}, {Name: "ok", Dir: "/ok"}}, Options{})
 	if len(results) != 2 || results[0].Err == nil || results[1].Err != nil {
 		t.Errorf("got %+v, want a failure and then a success", results)
+	}
+}
+
+func TestRunReportsABrokenLinkOfANativeTarget(t *testing.T) {
+	native := Target{Dir: "/c", PruneCmd: []string{"uv", "cache", "prune"}, IsDirOnly: true}
+	for name, tc := range map[string]struct {
+		target Target
+		err    error
+	}{"native": {native, errBroken}, "files": {Target{Dir: "/c", MaxBytes: 10}, nil}} {
+		f := &fakes{dangling: "/c", installed: []string{"uv"}}
+		runner := Runner{
+			Caches: f, Commands: f, Index: f, Protected: []string{"/home/u"},
+			Started: func(Result) { f.logf("started") }, Finished: func(Result) {},
+		}
+		results := runner.Run([]Target{tc.target}, Options{})
+		if len(f.log) != 0 || (tc.err == nil) != (len(results) == 0) || (len(results) == 1 && !errors.Is(results[0].Err, tc.err)) {
+			t.Errorf("%s: got %+v and did %q, want the error %v", name, results, f.log, tc.err)
+		}
+		if err := runner.Check(tc.target); !errors.Is(err, tc.err) {
+			t.Errorf("%s: Check gives %v, want %v", name, err, tc.err)
+		}
 	}
 }

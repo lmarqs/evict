@@ -417,7 +417,7 @@ func cmdDoctor(args []string) int {
 		}
 	}
 	if *fix {
-		return runDoctorFixes(findings, resolved.Targets, *cfgPath, *asJSON)
+		return runDoctorFixes(findings, resolved.Targets, pathCheck(), *cfgPath, *asJSON)
 	}
 
 	report := doctorReportJSON{Findings: make([]doctorFindingJSON, 0, len(findings))}
@@ -467,17 +467,42 @@ func cmdDoctor(args []string) int {
 	return 0
 }
 
-func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, cfgPath string, asJSON bool) int {
+// runDoctorFixes starts the fix of each warning. A native target that check returns an error for gets that error as a
+// failed fix instead, also without a warning. The check comes right before the command, because an earlier fix may have
+// changed the path. The other targets' fix is `evict run`, which checks them itself.
+func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, check func(paths.Target) error, cfgPath string, asJSON bool) int {
 	c := newColorizer(os.Stdout)
 	report := doctorFixReportJSON{Fixes: []doctorFixResultJSON{}}
 	seenCmds := make(map[string]bool)
 	targetDirs := make(map[string]string, len(targets))
+	unchecked := make(map[string]paths.Target)
 	for _, t := range targets {
-		targetDirs["cache:"+t.Name] = t.Dir
+		name := "cache:" + t.Name
+		targetDirs[name] = t.Dir
+		if t.IsNative() {
+			unchecked[name] = t
+		}
+	}
+	passes := func(name string) bool {
+		t, ok := unchecked[name]
+		if !ok {
+			return true
+		}
+		delete(unchecked, name)
+		err := check(t)
+		if err == nil {
+			return true
+		}
+		report.Failed++
+		report.Fixes = append(report.Fixes, doctorFixResultJSON{Name: name, Error: err.Error()})
+		if !asJSON {
+			fmt.Printf("%s %-14s %v\n", c.red("[FAIL]"), name, err)
+		}
+		return false
 	}
 
 	for _, f := range findings {
-		if f.Status != doctor.StatusWarn || len(f.FixCmd) == 0 {
+		if f.Status != doctor.StatusWarn || len(f.FixCmd) == 0 || !passes(f.Name) {
 			continue
 		}
 		args := f.FixCmd[1:]
@@ -533,6 +558,9 @@ func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, cfgPath s
 		}
 		report.Fixes = append(report.Fixes, res)
 	}
+	for _, t := range targets {
+		passes("cache:" + t.Name) // the targets without a fixable warning
+	}
 
 	if asJSON {
 		if code := writeJSON(report); code != 0 {
@@ -544,12 +572,12 @@ func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, cfgPath s
 		return 0
 	}
 
-	if report.Executed == 0 {
+	if len(report.Fixes) == 0 {
 		fmt.Println("No fixable warnings found.")
 		return 0
 	}
 	if report.Failed > 0 {
-		fmt.Printf("\n%s\n", c.red(fmt.Sprintf("%d of %d fix(es) failed.", report.Failed, report.Executed)))
+		fmt.Printf("\n%s\n", c.red(fmt.Sprintf("%d of %d fix(es) failed.", report.Failed, len(report.Fixes))))
 		return 1
 	}
 	fmt.Printf("\n%s\n", c.green(fmt.Sprintf("%d fix(es) applied successfully.", report.Executed)))
@@ -568,7 +596,7 @@ func cmdTUI(args []string) int {
 		fmt.Fprintf(os.Stderr, "evict: %v\n", err)
 		return 1
 	}
-	if err := tui.Run(context.Background(), resolved.Targets, checks, resolved.Allocated, screenPrune(resolved.Allocated)); err != nil {
+	if err := tui.Run(context.Background(), resolved.Targets, checks, resolved.Allocated, pathCheck(), screenPrune(resolved.Allocated)); err != nil {
 		fmt.Fprintf(os.Stderr, "evict tui: %v\n", err)
 		return 1
 	}
