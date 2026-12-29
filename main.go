@@ -248,7 +248,7 @@ func cmdRun(args []string) int {
 
 	results := eviction.Runner{
 		Caches:   diskCaches{},
-		Commands: processes{stdout: commandOutput(*asJSON)},
+		Commands: processes{stdout: commandOutput(*asJSON), stderr: os.Stderr},
 		Index:    sizeIndex{},
 		Started: func(r eviction.Result) {
 			if !*asJSON {
@@ -551,7 +551,7 @@ func cmdTUI(args []string) int {
 		fmt.Fprintf(os.Stderr, "evict: %v\n", err)
 		return 1
 	}
-	if err := tui.Run(context.Background(), resolved.Targets, checks); err != nil {
+	if err := tui.Run(context.Background(), resolved.Targets, checks, pruneOne); err != nil {
 		fmt.Fprintf(os.Stderr, "evict tui: %v\n", err)
 		return 1
 	}

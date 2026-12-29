@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/alexrios/evict/cache"
 	"github.com/alexrios/evict/index"
 	"github.com/alexrios/evict/internal/eviction"
+	"github.com/alexrios/evict/paths"
 )
 
 // diskCaches is eviction.Caches on this machine's file system.
@@ -28,9 +32,9 @@ func (diskCaches) Evict(dir string, limits eviction.Limits, dryRun bool) (evicti
 	return cache.Prune(cache.PruneInput{Dir: dir, MaxAge: limits.MaxAge, MaxBytes: limits.MaxBytes, DryRun: dryRun})
 }
 
-// processes is eviction.Commands, with the commands' standard output sent to stdout.
+// processes is eviction.Commands, with the commands' output sent to stdout and stderr.
 type processes struct {
-	stdout io.Writer
+	stdout, stderr io.Writer
 }
 
 func (processes) Installed(name string) bool {
@@ -41,7 +45,7 @@ func (processes) Installed(name string) bool {
 func (p processes) Run(command []string) error {
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Stdout = p.stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = p.stderr
 	return cmd.Run()
 }
 
@@ -55,4 +59,26 @@ func (sizeIndex) Record(dir string, bytes int64) {
 
 func (sizeIndex) Forget(dir string) {
 	_ = index.DeleteTarget(index.DefaultIndexPath(), dir)
+}
+
+// pruneOne holds one target to its limits as `evict run` does, printing nothing. False means that there was nothing to
+// do. A failed command's own message replaces its exit status as the error.
+func pruneOne(t paths.Target, dryRun bool) (eviction.Result, bool) {
+	var printed bytes.Buffer
+	ignore := func(eviction.Result) {}
+	results := eviction.Runner{
+		Caches:   diskCaches{},
+		Commands: processes{stdout: &printed, stderr: &printed},
+		Index:    sizeIndex{},
+		Started:  ignore,
+		Finished: ignore,
+	}.Run([]paths.Target{t}, eviction.Options{DryRun: dryRun})
+	if len(results) == 0 {
+		return eviction.Result{}, false
+	}
+	result := results[0]
+	if message := strings.TrimSpace(printed.String()); result.Err != nil && message != "" {
+		result.Err = errors.New(message)
+	}
+	return result, true
 }

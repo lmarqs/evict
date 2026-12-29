@@ -4,13 +4,13 @@ package tui
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 
 	"github.com/thebanri/limoni"
 
 	"github.com/alexrios/evict/cache"
 	"github.com/alexrios/evict/doctor"
+	"github.com/alexrios/evict/internal/eviction"
 	"github.com/alexrios/evict/paths"
 )
 
@@ -32,6 +32,7 @@ type refreshMsg struct {
 type model struct {
 	targets    []paths.Target
 	checks     []doctor.CheckSpec
+	prune      pruneFunc
 	rows       []cacheRow
 	totalBytes int64
 	findings   []doctor.Finding
@@ -41,11 +42,16 @@ type model struct {
 	busy       bool
 }
 
-// Run launches the interactive Limoni TUI until the user quits or ctx is canceled.
-func Run(ctx context.Context, targets []paths.Target, checks []doctor.CheckSpec) error {
+// pruneFunc holds one target to its limits, or in a dry run says what that would do. False means that there was nothing
+// to do.
+type pruneFunc = func(t paths.Target, dryRun bool) (eviction.Result, bool)
+
+// Run launches the interactive Limoni TUI until the user quits or ctx is canceled. It deletes only through prune.
+func Run(ctx context.Context, targets []paths.Target, checks []doctor.CheckSpec, prune pruneFunc) error {
 	m := &model{
 		targets:    targets,
 		checks:     checks,
+		prune:      prune,
 		statusLine: "Scanning caches and system policies...",
 		busy:       true,
 	}
@@ -147,49 +153,33 @@ func (m *model) triggerPrune(dryRun bool) limoni.UpdateResult {
 		Redraw: true,
 		Commands: []limoni.Cmd{
 			func(_ context.Context) limoni.Msg {
-				note := runTargetAction(t, dryRun)
-				return collectSnapshot(targets, checks, note)
+				result, ran := m.prune(t, dryRun)
+				return collectSnapshot(targets, checks, describe(t, result, ran, dryRun))
 			},
 		},
 	}
 }
 
-func runTargetAction(t paths.Target, dryRun bool) string {
-	if t.IsDirOnly {
-		if len(t.PruneCmd) == 0 {
-			return fmt.Sprintf("%s: no native prune command configured.", t.Name)
-		}
-		cmdStr := strings.Join(t.PruneCmd, " ")
-		if dryRun {
-			return fmt.Sprintf("%s (dry-run): would run `%s`", t.Name, cmdStr)
-		}
-		if _, err := exec.LookPath(t.PruneCmd[0]); err != nil {
-			return fmt.Sprintf("%s: %s not found in PATH", t.Name, t.PruneCmd[0])
-		}
-		cmd := exec.Command(t.PruneCmd[0], t.PruneCmd[1:]...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			msg := strings.TrimSpace(string(out))
-			if msg == "" {
-				msg = err.Error()
-			}
-			return fmt.Sprintf("%s failed: %s", t.Name, msg)
-		}
-		return fmt.Sprintf("%s: ran `%s`", t.Name, cmdStr)
+// describe is the status line after pruning t; ran is false when there was nothing to do.
+func describe(t paths.Target, r eviction.Result, ran, dryRun bool) string {
+	command := strings.Join(r.Command, " ")
+	reclaimed := fmt.Sprintf("%s (%d files)", doctor.FormatBytes(r.Outcome.ReclaimedBytes), r.Outcome.RemovedFiles)
+	switch {
+	case !ran:
+		return fmt.Sprintf("%s: nothing to do (missing, under its limit, or its command is not installed).", t.Name)
+	case r.Err != nil && t.IsDirOnly:
+		return fmt.Sprintf("%s failed: %v", t.Name, r.Err)
+	case r.Err != nil:
+		return fmt.Sprintf("%s prune warning: %v", t.Name, r.Err)
+	case t.IsDirOnly && dryRun:
+		return fmt.Sprintf("%s (dry-run): would run `%s`", t.Name, command)
+	case t.IsDirOnly:
+		return fmt.Sprintf("%s: ran `%s`", t.Name, command)
+	case dryRun:
+		return fmt.Sprintf("%s (dry-run): would reclaim %s", t.Name, reclaimed)
+	default:
+		return fmt.Sprintf("%s: reclaimed %s", t.Name, reclaimed)
 	}
-
-	out, err := cache.Prune(cache.PruneInput{
-		Dir:      t.Dir,
-		MaxAge:   t.MaxAge,
-		MaxBytes: t.MaxBytes,
-		DryRun:   dryRun,
-	})
-	if err != nil {
-		return fmt.Sprintf("%s prune warning: %v", t.Name, err)
-	}
-	if dryRun {
-		return fmt.Sprintf("%s (dry-run): would reclaim %s (%d files)", t.Name, doctor.FormatBytes(out.ReclaimedBytes), out.RemovedFiles)
-	}
-	return fmt.Sprintf("%s: reclaimed %s (%d files)", t.Name, doctor.FormatBytes(out.ReclaimedBytes), out.RemovedFiles)
 }
 
 func collectSnapshot(targets []paths.Target, checks []doctor.CheckSpec, statusLine string) refreshMsg {
