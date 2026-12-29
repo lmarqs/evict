@@ -27,7 +27,6 @@ func TestStatusReflectsDiskWithoutDaemon(t *testing.T) {
 	}
 	cfg := filepath.Join(tmp, "config.toml")
 	if err := os.WriteFile(cfg, []byte(`
-mode = "replace"
 [[target]]
 name = "mycache"
 path = "`+cacheDir+`"
@@ -60,7 +59,7 @@ func TestStatusScansForAnUnknownAllocatedSize(t *testing.T) {
 	f := newRunFixture(t)
 	dir := filepath.Join(f.dir, "under")
 	config := filepath.Join(f.dir, "allocated.toml")
-	writeFile(t, config, "mode = \"replace\"\nsize = \"allocated\"\n[[target]]\nname = \"under\"\npath = \""+dir+"\"\n", 0o644)
+	writeFile(t, config, "size = \"allocated\"\n[[target]]\nname = \"under\"\npath = \""+dir+"\"\n", 0o644)
 
 	// ZFS allocates some seconds after a write, so only a status between two equal scans counts.
 	for range 10 {

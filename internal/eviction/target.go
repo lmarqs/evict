@@ -2,13 +2,7 @@
 // what reaches the disk, the native commands and the size index.
 package eviction
 
-import (
-	"slices"
-	"time"
-)
-
-// DefaultMinAge is the MinAge of the built-in targets, and of a configured one that sets none.
-const DefaultMinAge = 2 * time.Hour
+import "time"
 
 // Target describes a single cache directory managed by evict.
 type Target struct {
@@ -28,8 +22,3 @@ func (t Target) IsNative() bool { return t.IsDirOnly && len(t.PruneCmd) > 0 }
 
 // OverLimit reports whether a cache of this size is over MaxBytes, which is no limit when it is 0.
 func (t Target) OverLimit(bytes int64) bool { return t.MaxBytes > 0 && bytes > t.MaxBytes }
-
-// wipes reports whether the target's native command empties the whole cache, so that it may run only over MaxBytes.
-func (t Target) wipes() bool {
-	return slices.Equal(t.PruneCmd, []string{"go", "clean", "-modcache"})
-}

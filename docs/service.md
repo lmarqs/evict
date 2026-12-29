@@ -15,7 +15,7 @@ the service can write in the directory it leads to. A link further down is not f
 read-only.
 
 This page covers installing the service, trying it, letting it trim another directory and removing it. The
-[README](../README.md#extending-with-toml) describes the settings themselves.
+[README](../README.md#configuration) describes the settings themselves.
 
 ## Install the files as root
 
@@ -45,7 +45,7 @@ The size index holds the cache sizes that `evict status` and `evict doctor` last
 With `size = "allocated"`, as in `config.example`, a run of the service removes the entries of the caches it trims, and
 the next `evict status` measures them again. Nothing is lost when the file is deleted.
 
-Run by hand without `--config`, `evict` still reads the user's own `~/.config/evict/`.
+Run by hand without `--config`, `evict` reads the user's own `~/.config/evict/`, which `evict init` writes.
 
 ## Try it before enabling the timer
 
@@ -66,21 +66,20 @@ sudo journalctl -u evict@alice
 The journal has a line for each cache that the service handled:
 
 - `[OK]` with the amount reclaimed, which can be `0 B`, for a cache whose files evict deletes itself.
-- `[RUN]` with the command, for a cache with a `prune_cmd`.
+- `[RUN]` with the command, for a cache with a `prune_cmd` that is over its `max_size` or has none.
 - `[WARN]` with the reason, for a cache that could not be trimmed. The others are still trimmed, but the service fails.
 
 A cache without a line was skipped, and the service succeeds all the same. evict skips a cache whose directory does not
-exist, and one whose `prune_cmd` names a program that it does not find. The service looks for a bare name such as `go`
-only in `/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin` and `/usr/bin`. A login shell often looks in more places, so the
-dry run can list a cache that the service skips. Compare the two lists. A program named by its full path, such as
-`/home/alice/bin/tidy`, runs from wherever it is.
+exist, and one with a `prune_cmd` that is not over its `max_size`.
+
+A `prune_cmd` whose program is not found gets a `[WARN]` line. The service looks for a bare name such as `go` only in
+`/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin` and `/usr/bin`, while a login shell often looks in more places. A
+program named by its full path, such as `/home/alice/bin/tidy`, runs from wherever it is.
 
 These messages point to the setup:
 
-- `evict: parse /etc/evict/config.toml: …`: the settings have a mistake, such as a `max_size` without a unit, and no
-  cache was trimmed.
-- `refused: …`: evict does not delete in that directory, for example because its path contains `..`, or because evict
-  cannot look at it or at the user's home. The [README](../README.md#refused-directories) lists the reasons.
+- `evict: parse /etc/evict/config.toml: …`: the settings have a mistake, such as an unknown key, and no cache was
+  trimmed.
 - `read-only file system`: the settings name a directory that the service cannot write in. The next section allows one.
 - `evict not started: … is not mounted read-only`: the check before each run did not find the user's home mounted
   read-only, so evict could have run unconfined; nothing was trimmed. In some containers systemd cannot mount it so: run

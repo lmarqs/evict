@@ -6,13 +6,14 @@ exit 1
 [WARN] broken     not a directory: DIR/not-a-dir
 [RUN]  mod-over   go clean -modcache
 go clean -modcache
-[WARN] mod-broken not a directory: DIR/not-a-dir
+[WARN] mod-broken not a directory: DIR/mod-not-a-dir
 [RUN]  tidy       tidy --all
 tidy --all
 note
 [RUN]  fail       fail
 [WARN] fail       exit status 3
-[WARN] relative   refused: "relative-dir" is not an absolute path
+[RUN]  no-binary  not-installed
+[WARN] no-binary  exec: "not-installed": executable file not found in $PATH
 [OK]   last       reclaimed 0 B (0 files, 1000 B -> 1000 B)
 
 Reclaimed 2.9 KiB across file-evicted caches.
@@ -23,6 +24,7 @@ fail/x
 files/newest
 files/sub/newer
 last-is-fine/new
+mod-not-a-dir
 mod-over/x
 mod-under/x
 no-binary/x
@@ -35,6 +37,5 @@ DIR/files exists=true bytes=2000
 DIR/last-is-fine exists=true bytes=1000
 DIR/missing exists=false bytes=0
 DIR/mod-under exists=true bytes=1000
-DIR/no-binary exists=true bytes=1000
+DIR/no-dir exists=false bytes=0
 DIR/under exists=true bytes=1000
-relative-dir exists=false bytes=0

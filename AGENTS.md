@@ -6,6 +6,12 @@ fork of [alexrios/evict](https://github.com/alexrios/evict), licensed AGPL-3.0; 
 Stack: Go 1.27.5, with `github.com/BurntSushi/toml` for the configuration and `github.com/thebanri/limoni` for the
 `tui` command only.
 
+## Design
+
+evict deletes what its configuration lists, exactly as written. The user is responsible for the configuration. Do not add
+refusals, warnings, confirmations or hidden defaults that second-guess it. A bug is evict doing something the
+configuration does not say, or not doing something it does say.
+
 ## Commands
 
 - Build: `mise run build` writes `dist/evict`; `mise run pack` packs the release archives into `dist/`.
@@ -28,8 +34,9 @@ where a sandbox blocks it.
   connects them, and `main.go` holds the flags and the output. `TestImports` enforces the first part.
 - Finding files and deleting them: `cache/`. Besides it, only the native commands that `wiring.go` starts
   delete anything. `doctor/` runs each `command` check of the configuration, whatever that
-  command does: on `evict doctor`, and on each refresh of the interactive screen.
-- Which directories are caches, and their default limits: `paths/`. The TOML that changes them: `config/`.
+  command does: on `evict doctor` without `--fix`, and on each refresh of the interactive screen.
+- Which caches `evict init` writes down, with their limits: `paths/`. The TOML that every other command follows:
+  `config/`.
 - The systemd service and timer: `systemd/`. Every directory the service may delete in is a `ReadWritePaths=` line there.
 - `doctor/` checks retention settings, `index/` holds the size index and its Linux daemon, and `internal/tui/` the
   interactive screen.

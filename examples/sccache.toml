@@ -1,12 +1,12 @@
-# Copy into ~/.config/evict/config.toml (Linux) or
-# ~/Library/Application Support/evict/config.toml (macOS)
-mode = "merge"
+# Copy into ~/.config/evict/sccache.toml (Linux) or
+# ~/Library/Application Support/evict/sccache.toml (macOS), beside the config.toml of evict init
 
 [[target]]
 name = "sccache"
 category = "build"
 path = "~/.cache/sccache"
 max_age = "30d"
+min_age = "2h"
 max_size = "10GiB"
 note = "also controlled by SCCACHE_CACHE_SIZE"
 

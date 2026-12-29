@@ -27,9 +27,6 @@ type File struct {
 // ErrInUse is what a remove function returns for a file that changed since it was listed.
 var ErrInUse = errors.New("in use")
 
-// ErrNotDirectory is what Caches returns for a path that leads to something else, such as a file.
-var ErrNotDirectory = errors.New("not a directory")
-
 // Limits says how old a cache's files and how large the whole cache may get. Zero means no limit.
 type Limits struct {
 	MaxAge   time.Duration

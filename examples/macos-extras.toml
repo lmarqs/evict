@@ -1,5 +1,4 @@
 # Example macOS-only targets
-mode = "merge"
 
 [[target]]
 name = "brew"

@@ -63,7 +63,7 @@ Usage:
   evict doctor [--json] [--fresh] [--cached] [--fix] [--config path]  Audit policies and optionally apply fixes
   evict tui [--config path]                                   Launch the interactive Limoni terminal UI
   evict daemon [run|status|stop] [--config path]              Run or query the live Linux cache-index daemon
-  evict init [--force]                                        Write a starter TOML config file
+  evict init [--force] [--config path]                        Write the configuration that the other commands need
   evict version                                               Print version and exit
 
 Flags for "run":
@@ -262,10 +262,9 @@ func cmdRun(args []string) int {
 	}
 
 	results := eviction.Runner{
-		Caches:    diskCaches{allocated: resolved.Allocated},
-		Commands:  processes{stdout: commandOutput(*asJSON), stderr: os.Stderr},
-		Index:     sizeIndex{allocated: resolved.Allocated},
-		Protected: protectedDirs(),
+		Caches:   diskCaches{allocated: resolved.Allocated},
+		Commands: processes{stdout: commandOutput(*asJSON), stderr: os.Stderr},
+		Index:    sizeIndex{allocated: resolved.Allocated},
 		Started: func(r eviction.Result) {
 			if !*asJSON {
 				printStarted(r, *dryRun)
@@ -324,7 +323,7 @@ func newRunItemJSON(r eviction.Result) runItemJSON {
 		AfterBytes:     r.Outcome.AfterBytes,
 		ReclaimedBytes: r.Outcome.ReclaimedBytes,
 		RemovedFiles:   r.Outcome.RemovedFiles,
-		Command:        strings.Join(r.Command, " "),
+		Command:        eviction.ShellLine(r.Command),
 	}
 	if r.Target.IsDirOnly {
 		item.Mode = "native"
@@ -336,7 +335,7 @@ func newRunItemJSON(r eviction.Result) runItemJSON {
 }
 
 func printStarted(r eviction.Result, dryRun bool) {
-	command := strings.Join(r.Command, " ")
+	command := eviction.ShellLine(r.Command)
 	if dryRun {
 		fmt.Printf("[DRY]  %-10s would run: %s\n", r.Target.Name, command)
 		return
@@ -471,11 +470,10 @@ func runDoctorFixes(resolved config.Resolved, cfgPath string, asJSON bool) int {
 	c := newColorizer(os.Stdout)
 	report := doctorFixReportJSON{Fixes: []doctorFixResultJSON{}}
 	eviction.Runner{
-		Caches:    diskCaches{allocated: resolved.Allocated},
-		Commands:  processes{stdout: commandOutput(asJSON), stderr: os.Stderr},
-		Index:     sizeIndex{allocated: resolved.Allocated},
-		Protected: protectedDirs(),
-		Started:   func(eviction.Result) {},
+		Caches:   diskCaches{allocated: resolved.Allocated},
+		Commands: processes{stdout: commandOutput(asJSON), stderr: os.Stderr},
+		Index:    sizeIndex{allocated: resolved.Allocated},
+		Started:  func(eviction.Result) {},
 		Finished: func(r eviction.Result) {
 			fix := newDoctorFixResultJSON(r, cfgPath)
 			report.Fixes = append(report.Fixes, fix)
@@ -520,7 +518,7 @@ func newDoctorFixResultJSON(r eviction.Result, cfgPath string) doctorFixResultJS
 			command = append(command, "--config", cfgPath)
 		}
 	}
-	fix := doctorFixResultJSON{Name: "cache:" + r.Target.Name, Command: strings.Join(command, " "), OK: r.Err == nil}
+	fix := doctorFixResultJSON{Name: "cache:" + r.Target.Name, Command: eviction.ShellLine(command), OK: r.Err == nil}
 	if r.Err != nil {
 		fix.Error = r.Err.Error()
 	}
@@ -552,7 +550,7 @@ func cmdTUI(args []string) int {
 		fmt.Fprintf(os.Stderr, "evict: %v\n", err)
 		return 1
 	}
-	if err := tui.Run(context.Background(), resolved.Targets, checks, resolved.Allocated, pathCheck(), screenPrune(resolved.Allocated)); err != nil {
+	if err := tui.Run(context.Background(), resolved.Targets, checks, resolved.Allocated, screenPrune(resolved.Allocated)); err != nil {
 		fmt.Fprintf(os.Stderr, "evict tui: %v\n", err)
 		return 1
 	}
@@ -646,15 +644,20 @@ func cmdInit(args []string) int {
 			return 1
 		}
 	}
+	content, err := config.DefaultTOML()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "evict: nothing written: %v\n", err)
+		return 1
+	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "evict: %v\n", err)
 		return 1
 	}
-	if err := os.WriteFile(target, []byte(config.DefaultTOML()), 0o644); err != nil {
+	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
 		fmt.Fprintf(os.Stderr, "evict: %v\n", err)
 		return 1
 	}
-	fmt.Printf("Wrote starter config to %s\n", target)
+	fmt.Printf("Wrote the configuration to %s\n", target)
 	return 0
 }
 

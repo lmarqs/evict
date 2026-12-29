@@ -64,8 +64,9 @@ func newRunFixture(t *testing.T) runFixture {
 		}
 	}
 	writeFile(t, filepath.Join(dir, "not-a-dir"), "x", 0o644)
+	writeFile(t, filepath.Join(dir, "mod-not-a-dir"), "x", 0o644)
 
-	config := `mode = "replace"
+	config := `
 [[target]]
 name = "files"
 path = "DIR/files"
@@ -101,30 +102,29 @@ max_size = "1MiB"
 prune_cmd = ["go", "clean", "-modcache"]
 [[target]]
 name = "mod-broken"
-path = "DIR/not-a-dir"
+path = "DIR/mod-not-a-dir"
 max_size = "1B"
 prune_cmd = ["go", "clean", "-modcache"]
 [[target]]
 name = "tidy"
 path = "DIR/tidy"
-max_size = "1MiB"
+max_size = "10B"
 prune_cmd = ["tidy", "--all"]
 [[target]]
 name = "fail"
 path = "DIR/fail"
-max_size = "1MiB"
+max_size = "10B"
 prune_cmd = ["fail"]
 [[target]]
 name = "no-binary"
 path = "DIR/no-binary"
+max_size = "10B"
 prune_cmd = ["not-installed"]
 [[target]]
 name = "no-dir"
-path = "DIR/missing"
+path = "DIR/no-dir"
+max_size = "10B"
 prune_cmd = ["tidy"]
-[[target]]
-name = "relative"
-path = "relative-dir"
 [[target]]
 name = "last"
 path = "DIR/last-is-fine"
@@ -266,136 +266,12 @@ func TestRunOutput(t *testing.T) {
 	}
 }
 
-func TestRunRefusesHomeThroughALink(t *testing.T) {
-	f := newRunFixture(t)
-	home := filepath.Join(f.dir, "home")
-	kept := []string{filepath.Join(home, "notes"), filepath.Join(home, "Documents", "letter")}
-	for _, path := range kept {
-		writeFile(t, path, "0123456789", 0o644)
-	}
-	link := filepath.Join(f.dir, "link")
-	if err := os.Symlink(home, link); err != nil {
-		t.Fatal(err)
-	}
-
-	targets := []string{link}
-	// A file system that ignores case, as on macOS, has a second name for the same directory.
-	otherCase := filepath.Join(f.dir, "HOME")
-	if a, err := os.Stat(home); err != nil {
-		t.Fatal(err)
-	} else if b, err := os.Stat(otherCase); err == nil && os.SameFile(a, b) {
-		targets = append(targets, otherCase)
-	}
-
-	for _, target := range targets {
-		config := filepath.Join(f.dir, "home.toml")
-		writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"home\"\npath = %q\nmax_size = \"1B\"\n", target), 0o644)
-		code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
-		if code != 1 || !strings.Contains(out, "refused: ") {
-			t.Errorf("%s: exit %d, want 1 and a refusal: %s", target, code, out)
-		}
-		for _, path := range kept {
-			if _, err := os.Stat(path); err != nil {
-				t.Errorf("%s: %v", target, err)
-			}
-		}
-	}
-}
-
-// The kernel resolves home/link/.. to the parent of the link's target, and filepath.Clean to home.
-func TestRunRefusesDotDotThroughALink(t *testing.T) {
-	f := newRunFixture(t)
-	home := filepath.Join(f.dir, "home")
-	kept := filepath.Join(home, "notes")
-	writeFile(t, kept, "0123456789", 0o644)
-	if err := os.MkdirAll(filepath.Join(f.dir, "elsewhere", "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(f.dir, "elsewhere", "sub"), filepath.Join(home, "link")); err != nil {
-		t.Fatal(err)
-	}
-
-	config := filepath.Join(f.dir, "dotdot.toml")
-	writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", home+"/link/../"), 0o644)
-	code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
-	if code != 1 || !strings.Contains(out, `contains ".."`) {
-		t.Errorf("exit %d, want 1 and a refusal: %s", code, out)
-	}
-	if _, err := os.Stat(kept); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestRunBelowTheTilde(t *testing.T) {
-	for path, refused := range map[string]bool{"~/link/../docs": true, "~/docs": false, "~//docs": false} {
-		t.Run(path, func(t *testing.T) {
-			f := newRunFixture(t)
-			home := filepath.Join(f.dir, "home")
-			file := filepath.Join(home, "docs", "letter")
-			elsewhere := filepath.Join(f.dir, "elsewhere", "docs", "letter")
-			writeFile(t, file, "0123456789", 0o644)
-			writeFile(t, elsewhere, "0123456789", 0o644)
-			if err := os.Mkdir(filepath.Join(f.dir, "elsewhere", "sub"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(filepath.Join(f.dir, "elsewhere", "sub"), filepath.Join(home, "link")); err != nil {
-				t.Fatal(err)
-			}
-			config := filepath.Join(f.dir, "tilde.toml")
-			writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", path), 0o644)
-
-			code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
-			_, err := os.Stat(file)
-			if refused && (code != 1 || !strings.Contains(out, `contains ".."`) || err != nil) {
-				t.Errorf("exit %d, stat %v, want 1, a refusal and the file kept: %s", code, err, out)
-			}
-			if !refused && (code != 0 || !os.IsNotExist(err)) {
-				t.Errorf("exit %d, stat %v, want 0 and the file gone: %s", code, err, out)
-			}
-			if _, err := os.Stat(elsewhere); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-}
-
-func TestRunWithoutAnAbsoluteHome(t *testing.T) {
-	for name, tc := range map[string]struct {
-		set   func(t *testing.T)
-		error string
-	}{
-		"relative": {func(t *testing.T) { t.Setenv("HOME", "home") }, "refused: $HOME is not an absolute path"},
-		"empty":    {func(t *testing.T) { t.Setenv("HOME", "") }, ""},
-		"unset":    {func(t *testing.T) { os.Unsetenv("HOME") }, ""}, // the fixture's Setenv restores it
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newRunFixture(t)
-			t.Chdir(f.dir)
-			dir := filepath.Join(f.dir, "home")
-			file := filepath.Join(dir, "notes")
-			writeFile(t, file, "0123456789", 0o644)
-			config := filepath.Join(f.dir, "one.toml")
-			writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", dir), 0o644)
-
-			tc.set(t)
-			code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
-			_, err := os.Stat(file)
-			if tc.error != "" && (code != 1 || !strings.Contains(out, tc.error) || err != nil) {
-				t.Errorf("exit %d, stat %v, want 1, the file kept and %q: %s", code, err, tc.error, out)
-			}
-			if tc.error == "" && (code != 0 || !os.IsNotExist(err)) {
-				t.Errorf("exit %d, stat %v, want 0 and the file gone: %s", code, err, out)
-			}
-		})
-	}
-}
-
 func TestRunExitCode(t *testing.T) {
 	for name, want := range map[string]int{"fail": 1, "tidy": 0} {
 		t.Run(name, func(t *testing.T) {
 			f := newRunFixture(t)
 			config := filepath.Join(f.dir, "one.toml")
-			writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = %q\npath = %q\nprune_cmd = [%q]\n",
+			writeFile(t, config, fmt.Sprintf("[[target]]\nname = %q\npath = %q\nmax_size = \"1B\"\nprune_cmd = [%q]\n",
 				name, filepath.Join(f.dir, name), name), 0o644)
 			if code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) }); code != want {
 				t.Errorf("exit %d, want %d: %s", code, want, out)
@@ -407,7 +283,7 @@ func TestRunExitCode(t *testing.T) {
 func TestRunWithNothingToDoSucceeds(t *testing.T) {
 	f := newRunFixture(t)
 	config := filepath.Join(f.dir, "one.toml")
-	writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"mod-under\"\npath = %q\nmax_size = \"1MiB\"\nprune_cmd = [\"go\", \"clean\", \"-modcache\"]\n",
+	writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"mod-under\"\npath = %q\nmax_size = \"1MiB\"\nprune_cmd = [\"go\", \"clean\", \"-modcache\"]\n",
 		filepath.Join(f.dir, "mod-under")), 0o644)
 	code, stdout, stderr := capture(t, func() int { return cmdRun([]string{"--dry-run", "--json", "--config", config}) })
 	if code != 0 || !strings.Contains(stdout, `"results":[]`) {

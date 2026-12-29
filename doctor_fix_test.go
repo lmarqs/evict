@@ -30,7 +30,7 @@ type fixTarget struct {
 func fixConfig(t *testing.T, f runFixture, top string, targets ...fixTarget) string {
 	t.Helper()
 	var config strings.Builder
-	config.WriteString("mode = \"replace\"\n" + top)
+	config.WriteString("" + top)
 	for _, target := range targets {
 		fmt.Fprintf(&config, "[[target]]\nname = %q\npath = %q\nmin_age = \"0\"\nmax_age = \"30d\"\nmax_size = %q\n",
 			target.name, filepath.Join(f.dir, target.dir), target.maxSize)
@@ -79,31 +79,31 @@ func TestDoctorFixLeavesACacheUnderItsLimit(t *testing.T) {
 	}
 }
 
-func TestDoctorFixStartsACommandOnce(t *testing.T) {
+func TestDoctorFixStartsTheCommandOfEachCacheOverItsLimit(t *testing.T) {
 	files := fixTarget{name: "files", dir: "files", maxSize: "2000B"}
 	native := fixTarget{name: "native", dir: "tidy", maxSize: "1B", command: "count"}
 	shared := fixTarget{name: "shared", dir: "fail", maxSize: "1B", command: "count"}
-	refused := fixTarget{name: "refused", dir: "", maxSize: "1B", command: "count"} // it contains the home directory
+	empties := fixTarget{name: "empties", dir: "tidy", maxSize: "1B", command: "empty"}
 	for name, tc := range map[string]struct {
-		targets []fixTarget
-		fixes   int
-		failed  int
+		targets       []fixTarget
+		fixes, starts int
 	}{
-		"after a file cache":    {[]fixTarget{files, native}, 2, 0},
-		"before a file cache":   {[]fixTarget{native, files}, 2, 0},
-		"shared":                {[]fixTarget{native, shared}, 1, 0},
-		"shared, refused first": {[]fixTarget{refused, native, shared}, 2, 1},
-		"shared, refused last":  {[]fixTarget{native, shared, refused}, 2, 1},
+		"after a file cache":           {[]fixTarget{files, native}, 2, 1},
+		"before a file cache":          {[]fixTarget{native, files}, 2, 1},
+		"shared":                       {[]fixTarget{native, shared}, 2, 2},
+		"trimmed by an earlier one":    {[]fixTarget{empties, native}, 1, 0},
+		"trimmed by its own, repeated": {[]fixTarget{empties, empties}, 1, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newRunFixture(t)
 			starts := countStarts(t, f)
+			writeFile(t, filepath.Join(f.dir, "bin", "empty"), "#!/bin/sh\n: > "+filepath.Join(f.dir, "tidy", "x")+"\n", 0o755)
 			code, report := doctorFix(t, fixConfig(t, f, "", tc.targets...))
-			if code != min(tc.failed, 1) || len(report.Fixes) != tc.fixes || report.Failed != tc.failed || report.Executed != tc.fixes-tc.failed {
-				t.Errorf("exit %d, %+v, want %d fixes of which %d failed", code, report, tc.fixes, tc.failed)
+			if code != 0 || len(report.Fixes) != tc.fixes || report.Failed != 0 || report.Executed != tc.fixes {
+				t.Errorf("exit %d, %+v, want 0 and %d fixes", code, report, tc.fixes)
 			}
-			if n := starts(); n != 1 {
-				t.Errorf("the command started %d times, want once", n)
+			if n := starts(); n != tc.starts {
+				t.Errorf("the command started %d times, want %d", n, tc.starts)
 			}
 		})
 	}
@@ -127,35 +127,18 @@ func TestDoctorFixReportsAFailedCommand(t *testing.T) {
 	}
 }
 
-// A refused file cache is a failed fix only when doctor warns about it.
-func TestDoctorFixRefusesAFileCache(t *testing.T) {
-	for maxSize, failed := range map[string]int{"1B": 1, "1GiB": 0} {
-		f := newRunFixture(t)
-		config := fixConfig(t, f, "", fixTarget{name: "all", dir: "", maxSize: maxSize})
-		before := f.files(t)
-		code, report := doctorFix(t, config)
-		if code != failed || report.Failed != failed || len(report.Fixes) != failed {
-			t.Errorf("%s: exit %d, %+v, want %d failures", maxSize, code, report, failed)
-		}
-		if failed == 1 && (!strings.HasPrefix(report.Fixes[0].Error, "refused: ") || report.Fixes[0].Command != "evict run --config "+config) {
-			t.Errorf("%s: got %+v, want a refusal", maxSize, report.Fixes[0])
-		}
-		if after := f.files(t); after != before {
-			t.Errorf("%s: files went from %s to %s", maxSize, before, after)
-		}
-	}
-}
-
 func TestDoctorFixAcceptsFilesInUse(t *testing.T) {
-	f := newRunFixture(t)
-	config := filepath.Join(f.dir, "in-use.toml")
-	writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"under\"\npath = %q\nmax_size = \"1B\"\n", filepath.Join(f.dir, "under")), 0o644)
-	code, report := doctorFix(t, config)
-	if code != 0 || len(report.Fixes) != 1 || !report.Fixes[0].OK || report.Failed != 0 {
-		t.Errorf("exit %d, %+v, want 0 and one fix", code, report)
-	}
-	if left := f.files(t); !strings.Contains(left, "under/kept") {
-		t.Errorf("the file in use is gone: %s", left)
+	for minAge, kept := range map[string]bool{"min_age = \"2h\"\n": true, "": false} { // the file is an hour old
+		f := newRunFixture(t)
+		config := filepath.Join(f.dir, "in-use.toml")
+		writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"under\"\npath = %q\nmax_size = \"1B\"\n%s", filepath.Join(f.dir, "under"), minAge), 0o644)
+		code, report := doctorFix(t, config)
+		if code != 0 || len(report.Fixes) != 1 || !report.Fixes[0].OK || report.Failed != 0 {
+			t.Errorf("%q: exit %d, %+v, want 0 and one fix", minAge, code, report)
+		}
+		if left := f.files(t); strings.Contains(left, "under/kept") != kept {
+			t.Errorf("%q: want the file kept: %v: %s", minAge, kept, left)
+		}
 	}
 }
 

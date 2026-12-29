@@ -1,6 +1,6 @@
 exit 1
 --- stdout
-{"dryRun":true,"results":[{"name":"files","path":"DIR/files","mode":"evict","beforeBytes":4000,"afterBytes":2000,"reclaimedBytes":2000,"removedFiles":2},{"name":"aged","path":"DIR/aged","mode":"evict","beforeBytes":2000,"afterBytes":1000,"reclaimedBytes":1000,"removedFiles":1},{"name":"under","path":"DIR/under","mode":"evict","beforeBytes":1000,"afterBytes":1000,"reclaimedBytes":0,"removedFiles":0},{"name":"broken","path":"DIR/not-a-dir","mode":"evict","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"error":"not a directory: DIR/not-a-dir"},{"name":"mod-over","path":"DIR/mod-over","mode":"native","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"command":"go clean -modcache"},{"name":"mod-broken","path":"DIR/not-a-dir","mode":"native","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"error":"not a directory: DIR/not-a-dir"},{"name":"tidy","path":"DIR/tidy","mode":"native","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"command":"tidy --all"},{"name":"fail","path":"DIR/fail","mode":"native","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"command":"fail"},{"name":"relative","path":"relative-dir","mode":"evict","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"error":"refused: \"relative-dir\" is not an absolute path"},{"name":"last","path":"DIR/last-is-fine","mode":"evict","beforeBytes":1000,"afterBytes":1000,"reclaimedBytes":0,"removedFiles":0}],"totalReclaimedBytes":3000,"totalReclaimed":"2.9 KiB"}
+{"dryRun":true,"results":[{"name":"files","path":"DIR/files","mode":"evict","beforeBytes":4000,"afterBytes":2000,"reclaimedBytes":2000,"removedFiles":2},{"name":"aged","path":"DIR/aged","mode":"evict","beforeBytes":2000,"afterBytes":1000,"reclaimedBytes":1000,"removedFiles":1},{"name":"under","path":"DIR/under","mode":"evict","beforeBytes":1000,"afterBytes":1000,"reclaimedBytes":0,"removedFiles":0},{"name":"broken","path":"DIR/not-a-dir","mode":"evict","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"error":"not a directory: DIR/not-a-dir"},{"name":"mod-over","path":"DIR/mod-over","mode":"native","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"command":"go clean -modcache"},{"name":"mod-broken","path":"DIR/mod-not-a-dir","mode":"native","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"error":"not a directory: DIR/mod-not-a-dir"},{"name":"tidy","path":"DIR/tidy","mode":"native","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"command":"tidy --all"},{"name":"fail","path":"DIR/fail","mode":"native","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"command":"fail"},{"name":"no-binary","path":"DIR/no-binary","mode":"native","beforeBytes":0,"afterBytes":0,"reclaimedBytes":0,"removedFiles":0,"command":"not-installed"},{"name":"last","path":"DIR/last-is-fine","mode":"evict","beforeBytes":1000,"afterBytes":1000,"reclaimedBytes":0,"removedFiles":0}],"totalReclaimedBytes":3000,"totalReclaimed":"2.9 KiB"}
 --- stderr
 --- files
 aged/new
@@ -12,6 +12,7 @@ files/newest
 files/sub/newer
 files/sub/older
 last-is-fine/new
+mod-not-a-dir
 mod-over/x
 mod-under/x
 no-binary/x
@@ -27,7 +28,7 @@ DIR/missing exists=false bytes=0
 DIR/mod-over exists=true bytes=1000
 DIR/mod-under exists=true bytes=1000
 DIR/no-binary exists=true bytes=1000
+DIR/no-dir exists=false bytes=0
 DIR/not-a-dir exists=true bytes=1
 DIR/tidy exists=true bytes=1000
 DIR/under exists=true bytes=1000
-relative-dir exists=false bytes=0

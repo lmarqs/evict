@@ -52,7 +52,7 @@ func allScanners(t *testing.T) (full, totals map[string]scanner) {
 }
 
 func TestScannersRecordWhichFileItIs(t *testing.T) {
-	dir := t.TempDir()
+	dir := realTempDir(t)
 	alone, linked := filepath.Join(dir, "alone"), filepath.Join(dir, "sub", "linked")
 	writeSizedFile(t, alone, 10, time.Now().Add(-time.Hour))
 	writeSizedFile(t, linked, 20, time.Now().Add(-2*time.Hour))
@@ -168,5 +168,56 @@ func TestPruneAllocated(t *testing.T) {
 	}
 	if _, err := os.Stat(sparse); !os.IsNotExist(err) {
 		t.Errorf("stat: %v, want it gone", err)
+	}
+}
+
+func TestScannersFollowALinkAtTheEnd(t *testing.T) {
+	root := t.TempDir()
+	writeSizedFile(t, filepath.Join(root, "real", "f"), 7, time.Now())
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(filepath.Join(root, "real"), link); err != nil {
+		t.Fatal(err)
+	}
+	full, totals := allScanners(t)
+	maps.Copy(full, totals)
+	for name, scan := range full {
+		for _, dir := range []string{link, link + "/"} {
+			if res, err := scan(dir); err != nil || res.TotalBytes != 7 {
+				t.Errorf("%s of %s: %d bytes, %v, want 7", name, dir, res.TotalBytes, err)
+			}
+		}
+	}
+}
+
+// The kernel resolves home/link/.. to the parent of the link's target, and filepath.Clean to home.
+func TestDotDotAfterALink(t *testing.T) {
+	root := t.TempDir()
+	spelled, reached := filepath.Join(root, "home", "docs", "f"), filepath.Join(root, "elsewhere", "docs", "f")
+	old := time.Now().Add(-10 * time.Hour)
+	writeSizedFile(t, spelled, 100, old)
+	writeSizedFile(t, reached, 7, old)
+	if err := os.Mkdir(filepath.Join(root, "elsewhere", "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "elsewhere", "sub"), filepath.Join(root, "home", "link")); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "home", "link") + "/../docs"
+
+	full, totals := allScanners(t)
+	maps.Copy(full, totals)
+	for name, scan := range full {
+		if res, err := scan(dir); err != nil || res.TotalBytes != 7 {
+			t.Errorf("%s: %d bytes, %v, want the 7 of %s", name, res.TotalBytes, err, reached)
+		}
+	}
+	if out, err := Prune(PruneInput{Dir: dir, MaxAge: time.Hour}); err != nil || out.RemovedFiles != 1 {
+		t.Errorf("got %+v, %v, want one file removed", out, err)
+	}
+	if _, err := os.Stat(reached); !os.IsNotExist(err) {
+		t.Errorf("stat %v, want the file below the path gone", err)
+	}
+	if _, err := os.Stat(spelled); err != nil {
+		t.Errorf("a file outside the path: %v", err)
 	}
 }

@@ -96,11 +96,16 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 			continue
 		}
 		if !info.IsDir() {
-			rootErrs[i] = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
+			rootErrs[i] = fmt.Errorf("not a directory: %s", dir)
+			continue
+		}
+		root, err := walkRoot(dir)
+		if err != nil {
+			rootErrs[i] = err
 			continue
 		}
 		results[i].Exists = true
-		queue = append(queue, dirTask{rootIdx: i, dir: filepath.Clean(dir)})
+		queue = append(queue, dirTask{rootIdx: i, dir: root})
 	}
 	if len(queue) == 0 {
 		return results, rootErrs
@@ -252,6 +257,16 @@ func Scan(dir string) (ScanResult, error) {
 	return scanPortable(dir)
 }
 
+// walkRoot returns the path of the directory that dir leads to, without links, so that a link that changes after the scan
+// does not lead the deletion elsewhere.
+func walkRoot(dir string) (string, error) {
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w", dir, err)
+	}
+	return root, nil
+}
+
 // scanPortable is Scan where no scanner is written for the system.
 func scanPortable(dir string) (ScanResult, error) {
 	info, err := os.Stat(dir)
@@ -262,24 +277,17 @@ func scanPortable(dir string) (ScanResult, error) {
 		return ScanResult{}, fmt.Errorf("stat %s: %w", dir, err)
 	}
 	if !info.IsDir() {
-		return ScanResult{}, fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
+		return ScanResult{}, fmt.Errorf("not a directory: %s", dir)
 	}
 
-	// filepath.WalkDir uses Lstat on the root, so it stops immediately when dir itself
-	// is a symlink to a directory. Resolve only the root symlink while keeping
-	// symlink-skipping semantics for entries underneath it.
-	walkRoot := dir
-	if li, lerr := os.Lstat(dir); lerr == nil && li.Mode()&fs.ModeSymlink != 0 {
-		resolved, rerr := filepath.EvalSymlinks(dir)
-		if rerr != nil {
-			return ScanResult{}, fmt.Errorf("resolve symlink %s: %w", dir, rerr)
-		}
-		walkRoot = resolved
+	root, err := walkRoot(dir)
+	if err != nil {
+		return ScanResult{}, err
 	}
 
-	res := ScanResult{Dir: dir, Exists: true, root: walkRoot}
+	res := ScanResult{Dir: dir, Exists: true, root: root}
 	seen := make(map[fileID]struct{})
-	err = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if errors.Is(walkErr, os.ErrPermission) || errors.Is(walkErr, os.ErrNotExist) {
 				return nil

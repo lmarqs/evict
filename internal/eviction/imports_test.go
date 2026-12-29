@@ -8,7 +8,7 @@ import (
 )
 
 func TestImports(t *testing.T) {
-	allowed := []string{"cmp", "errors", "fmt", "path", "slices", "time"}
+	allowed := []string{"cmp", "errors", "fmt", "slices", "strings", "time"}
 	out, err := exec.Command("go", "list", "-f", `{{join .Imports "\n"}}`, ".").Output()
 	if err != nil {
 		t.Fatalf("go list: %v", err)

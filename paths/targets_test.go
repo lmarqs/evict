@@ -31,7 +31,7 @@ func TestDefaultTargetsAndXDGCache(t *testing.T) {
 		t.Errorf("zig.Dir = %q, want %q", got, filepath.Join(xdg, "zig"))
 	}
 	goMod := byName["go-mod"]
-	if !goMod.IsDirOnly || !slices.Equal(goMod.PruneCmd, []string{"go", "clean", "-modcache"}) {
-		t.Errorf("go-mod expected IsDirOnly + go clean -modcache, got %+v", goMod)
+	if !goMod.IsDirOnly || !slices.Equal(goMod.PruneCmd, []string{"env", "GOMODCACHE=" + goMod.Dir, "go", "clean", "-modcache"}) {
+		t.Errorf("go-mod expected IsDirOnly + env GOMODCACHE=... go clean -modcache, got %+v", goMod)
 	}
 }

@@ -15,7 +15,7 @@ Over time, you end up running a dozen disconnected commands just to find out wha
 - **Audit retention policies** with `evict doctor`, warning when `docker` BuildKit GC, `journald` (Linux only), or any cache directory lacks or exceeds its limits.
 - **Automate or script** with `--json` output on `status`, `run`, and `doctor`.
 - **Inspect interactively** with `evict tui`, powered by [Limoni](https://github.com/thebanri/limoni).
-- **Extend with TOML** by adding custom `[[target]]` directories and custom `[[check]]` rules—no recompilation needed.
+- **Decide in TOML** what `evict` works on: it touches only the `[[target]]` directories and `[[check]]` rules that its [configuration](#configuration) lists.
 
 ## Screenshots
 
@@ -56,6 +56,15 @@ cp evict ~/.local/bin/
 
 ## Usage
 
+### Write the configuration
+
+```sh
+evict init
+```
+
+Run this once, before any other command: `status`, `run`, `doctor`, `tui` and `daemon run` stop with an error without a [configuration](#configuration). `evict init` lists the common toolchains' caches, also those that do not exist yet, with the paths that your environment gives at that moment (`GOCACHE`, `XDG_CACHE_HOME` and the like). When a cache moves later, change its `path` in the file, and the same path in its [`prune_cmd`](#the-directory-a-prune_cmd-cleans).
+
+`evict init` keeps a file that exists; `--force` replaces it.
 ### Inspect cache sizes
 
 ```sh
@@ -65,7 +74,7 @@ evict status --json
 
 ### Prune stale files
 
-Always preview first with `--dry-run`:
+`--dry-run` shows what a run would do and changes nothing:
 
 ```sh
 evict run --dry-run
@@ -92,15 +101,15 @@ evict doctor --fix
 evict doctor --json
 ```
 
-`evict doctor --fix` trims only the caches over their `max_size` and reports pass/fail for each: with the cache's `prune_cmd` (such as `uv cache prune` or `pnpm store prune`), or file by file as `evict run` does. It starts a command that several caches share only once. A command that is not installed is a failed fix. A cache that stays over its limit because its files are [in use](#files-in-use) is not. `--fix` does not run the `[[check]]` entries. A cache with a `prune_cmd` whose path `evict run` reports an [error](#refused-directories) for counts as a failed fix, and its command does not start.
+`evict doctor --fix` trims only the caches over their `max_size` and reports pass/fail for each: with the cache's `prune_cmd` (such as `uv cache prune` or `pnpm store prune`), or file by file as `evict run` does. It measures each cache right before its turn, so one that an earlier command has trimmed is left alone. A command that fails or is not installed, and a cache that `evict` [cannot measure](#which-directory-a-path-names), are failed fixes. A cache that stays over its limit because its files are [in use](#files-in-use) is not. `--fix` does not run the `[[check]]` entries.
 
 `evict doctor` exits with code `1` when one or more warnings are found, making it easy to wire into scripts or periodic checks.
 
-By default it checks:
+With the configuration that `evict init` writes, it checks:
 
 - **`journald` (Linux only):** `SystemMaxUse` and `MaxRetentionSec` in `/etc/systemd/journald.conf` and `/etc/systemd/journald.conf.d/*.conf`.
 - **`docker` (skipped if not installed):** `builder.gc.enabled` and `builder.gc.defaultKeepStorage` in `/etc/docker/daemon.json`.
-- **All cache targets:** flags any directory exceeding its configured `max_size`.
+- **All cache targets that exist:** flags any directory exceeding its configured `max_size`.
 
 For optional tools (like `sccache`, `flatpak`, `whisper`, or `Homebrew`), see the ready-to-use snippets in [`examples/`](examples/).
 
@@ -118,18 +127,23 @@ evict tui
 | `r` | Refresh cache sizes and doctor checks |
 | `q` / `Esc` | Quit |
 
-## Extending with TOML
+## Configuration
 
-Generate a starter configuration file at the OS-standard path:
+`evict` works only on the caches and checks that its configuration lists. [`evict init`](#write-the-configuration) writes the file:
 
 - **Linux:** `~/.config/evict/config.toml`
 - **macOS:** `~/Library/Application Support/evict/config.toml`
 
-```sh
-evict init
-```
+Other `*.toml` files in the same directory (for example `~/.config/evict/sccache.toml`) add their entries, in alphabetical order after `config.toml`. With `--config /path/to/config.toml`, `evict` reads that one file alone.
 
-Any additional `*.toml` files placed in the same config directory (for example `~/.config/evict/sccache.toml` or `~/.config/evict/docker.toml`) are loaded and merged automatically after `config.toml` in alphabetical order. You can also pass a single file explicitly with `--config /path/to/config.toml`.
+`evict` works through the entries in this order, each on its own, also when two have the same `name` or one `path` lies inside another. To change a cache, edit its entry.
+
+The configuration fails to load, and the command does nothing, when:
+
+- an entry has no `name`, a `[[target]]` no `path`, or a `[[check]]` no `type`;
+- a value is not valid, or a key is unknown.
+
+An entry whose `os` is another system, and a target with `disabled = true`, count as absent. A check with `enabled = false` does not run.
 
 ### `[[target]]` vs `[[check]]`
 
@@ -139,29 +153,19 @@ Any additional `*.toml` files placed in the same config directory (for example `
 | **Deletes files?** | Yes (`evict run` or `x` in the TUI) | No (read-only diagnostic) |
 | **Shown in** | `status`, `run`, `doctor`, `tui` | `doctor`, `tui` |
 
-### Example `config.toml`
-
-`mode = "merge"` (default) extends or overrides built-in defaults. Use `mode = "replace"` to run only what is listed in your file.
+### Example entries
 
 ```toml
-mode = "merge"
-
-# Override a built-in cache cap
-[[target]]
-name = "go-build"
-category = "go"
-max_age = "14d"
-max_size = "5GiB"
-
-# Add a custom cache directory
+# Add a cache directory
 [[target]]
 name = "whisper"
 category = "ml"
 path = "~/.cache/whisper"
 max_age = "60d"
+min_age = "2h"
 max_size = "2GiB"
 
-# Add a custom macOS target using a native command
+# Add a macOS cache that a native command trims
 [[target]]
 name = "brew"
 category = "pkg"
@@ -170,7 +174,7 @@ path = "~/Library/Caches/Homebrew"
 max_size = "2GiB"
 prune_cmd = ["brew", "cleanup", "--prune=30"]
 
-# Add a custom doctor check (warns when exit code != expect_exit)
+# Add a doctor check (warns when exit code != expect_exit)
 [[check]]
 name = "flatpak-unused"
 type = "command"
@@ -189,9 +193,31 @@ suggestion = 'export MY_TOOL_CACHE_SIZE="2G"'
 ```
 
 Supported durations: Go durations (`720h`, `12h`) and days (`14d`, `30d`).  
-Supported sizes: `B`, `K`/`KB`/`KiB`, `M`/`MB`/`MiB`, `G`/`GB`/`GiB`, `T`/`TB`/`TiB`. A `max_size` without a unit is an error, except `"0"`, which means no limit.  
+Supported sizes: `B`, `K`/`KB`/`KiB`, `M`/`MB`/`MiB`, `G`/`GB`/`GiB`, `T`/`TB`/`TiB`. A size is a string: `"10"`, without a unit, is 10 bytes, and a `max_size` of `"0"` means no limit.  
 Supported `[[check]]` types: `journald`, `docker`, `env`, and `command`.  
-Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`). A variable that is unset, empty or malformed (`${}`, or `${` without its `}`) is an error.
+Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`); write `$$` for a dollar sign. A variable that is unset, empty or malformed (`${}`, or `${` without its `}`) is an error, and so is `~` without `$HOME`.
+
+### The directory a `prune_cmd` cleans
+
+A `prune_cmd` cleans the directory that its tool chooses, whatever `path` says: `path` only decides what `evict` measures. Name the same directory to the tool, as an argument or, for a tool that has none, as a variable set with `env`:
+
+```toml
+[[target]]
+name = "go-mod"
+path = "/home/alice/go/pkg/mod"
+max_size = "10GiB"
+prune_cmd = ["env", "GOMODCACHE=/home/alice/go/pkg/mod", "go", "clean", "-modcache"]
+```
+
+The words of `prune_cmd` are used as written: `~` and `$HOME` mean nothing there.
+
+`evict init` writes the commands of `go`, `uv` and `pnpm` this way. `pnpm store prune` also deletes the package metadata and the old `pnpm dlx` downloads in pnpm's cache directory, which is not the store.
+
+### When a `prune_cmd` runs
+
+With a `max_size`, `evict run`, `x` in the TUI and `evict doctor --fix` run a `prune_cmd` when its cache is over that size. Without one, or with `max_size = "0"`, each `evict run` and each `x` runs it, and `evict doctor --fix` does not. `max_age` and `--max-age` have no effect on it.
+
+It does not run when `path` does not exist, or when `evict` [cannot measure](#which-directory-a-path-names) the cache. A command that fails or is not installed makes `evict run` exit with code `1`; the other targets still run.
 
 ### What a size counts
 
@@ -202,27 +228,15 @@ The top-level key `size`, which goes above the first `[[target]]`, says what `ma
 
 ### Files in use
 
-`min_age` in a `[[target]]` keeps the files used most recently: `2h` when it is missing, `"0"` for none. It wins over `max_age`, `--max-age` and `max_size`, so a cache in which every file is that recent stays over its limit, and `evict run` still exits with code `0`. A file that is used or replaced after the scan stays too: `evict` checks each file again right before it deletes it. Only a use in the moment between that check and the deletion goes unnoticed. A target with a `prune_cmd` leaves the choice of files to that command.
+`min_age` in a `[[target]]` keeps the files used in that time, such as `"2h"`, which `evict init` writes. Without the line, or with `"0"`, no file is kept for its recent use. `min_age` wins over `max_age`, `--max-age` and `max_size`, so a cache in which every file is that recent stays over its limit, and `evict run` still exits with code `0`. A file that is used or replaced after the scan stays too: `evict` checks each file again right before it deletes it. Only a use in the moment between that check and the deletion goes unnoticed. A target with a `prune_cmd` leaves the choice of files to that command.
 
 The last use of a file is its last read or write, whichever is later. Linux with `relatime`, the usual mount option, records a read only about once a day, so a file that is read but never written may look older than it is.
 
-### Refused directories
+### Which directory a `path` names
 
-`evict run` and `evict tui` refuse a target, delete nothing for it and report an error that starts with `refused:` when its path is:
+`evict` trims the directory that `path` leads to, whichever that is, and deletes only files below it. It follows the links in `path` itself, but not the links inside the directory. A relative `path` starts at the directory in which `evict` runs.
 
-- not absolute, or contains `..`;
-- `/`;
-- a home directory or a parent of one. The home directories are `$HOME` and the home of the account that runs `evict`. A symbolic link to such a directory is refused too.
-
-They refuse every target when they cannot tell where home is: `$HOME` is not an absolute path, or it is unset or empty and the account has no home. They also refuse a target when they cannot look at its path or at a home directory, for example for lack of permission. A path that does not exist is skipped, not refused.
-
-The links in a path are followed once, before this check. `evict` then stays in the directory that it checked, even when a link is changed during the run.
-
-A path that leads to a file is an error too. For a target with a `prune_cmd`, so is a symbolic link whose target is missing. The command does not start in either case.
-
-A refused target makes `evict run` exit with code `1`, also with `--dry-run`; the other targets still run. `evict doctor --fix` checks every target with a `prune_cmd` in the same way.
-
-Any other directory is accepted, `~/Documents` included, so check each `path` with `evict run --dry-run` first. A target with a `prune_cmd` works on the directory its tool is configured with, whatever `path` says. The check belongs to these commands: a Go program that calls `cache.Prune` does not get it.
+A `path` that does not exist is skipped. When `evict` cannot measure a `path`, for example because it leads to a file, it reports an error: `evict run` still handles the other targets and exits with code `1`, also with `--dry-run`.
 
 ## Scheduling periodic runs
 
@@ -240,7 +254,7 @@ The core packages are exported under `github.com/alexrios/evict`:
 
 - `github.com/alexrios/evict/paths` — OS-aware cache target definitions
 - `github.com/alexrios/evict/cache` — hardlink-aware directory scanner and age/LRU pruner
-- `github.com/alexrios/evict/config` — TOML loader with multi-file directory merging
+- `github.com/alexrios/evict/config` — TOML loader that adds up the files of the config directory; `config.Load("")` returns an error when there is none
 - `github.com/alexrios/evict/doctor` — policy auditing (`journald`, `docker`, `env`, `command`)
 
 ```sh
