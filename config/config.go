@@ -314,7 +314,29 @@ func mergeTargets(base []paths.Target, overrides []TargetConfig) ([]paths.Target
 			out = append(out, t)
 		}
 	}
+	for i, t := range out {
+		if err := checkOverlap(out[:i], t); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
+}
+
+// checkOverlap refuses a target that shares files with an earlier one: trimming the outer directory would delete files
+// of the inner one, also while that is under its own limit.
+func checkOverlap(earlier []paths.Target, t paths.Target) error {
+	for _, e := range earlier {
+		if contains(e.Dir, t.Dir) || contains(t.Dir, e.Dir) {
+			return fmt.Errorf("target %q (%s) overlaps target %q (%s)", t.Name, t.Dir, e.Name, e.Dir)
+		}
+	}
+	return nil
+}
+
+// contains reports whether inner is outer or below it, going by the paths alone.
+func contains(outer, inner string) bool {
+	rel, err := filepath.Rel(outer, inner)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 
 func mergeChecks(base []CheckConfig, overrides []CheckConfig) ([]CheckConfig, error) {
