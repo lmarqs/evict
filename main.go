@@ -468,31 +468,41 @@ func cmdDoctor(args []string) int {
 }
 
 // runDoctorFixes starts the fix of each warning. A native target that check returns an error for gets that error as a
-// failed fix instead, also without a warning. The other targets' fix is `evict run`, which checks them itself.
+// failed fix instead, also without a warning. The check comes right before the command, because an earlier fix may have
+// changed the path. The other targets' fix is `evict run`, which checks them itself.
 func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, check func(paths.Target) error, cfgPath string, asJSON bool) int {
 	c := newColorizer(os.Stdout)
 	report := doctorFixReportJSON{Fixes: []doctorFixResultJSON{}}
 	seenCmds := make(map[string]bool)
 	targetDirs := make(map[string]string, len(targets))
-	refused := make(map[string]bool)
+	unchecked := make(map[string]paths.Target)
 	for _, t := range targets {
 		name := "cache:" + t.Name
 		targetDirs[name] = t.Dir
-		if !t.IsNative() {
-			continue
+		if t.IsNative() {
+			unchecked[name] = t
 		}
-		if err := check(t); err != nil {
-			refused[name] = true
-			report.Failed++
-			report.Fixes = append(report.Fixes, doctorFixResultJSON{Name: name, Error: err.Error()})
-			if !asJSON {
-				fmt.Printf("%s %-14s %v\n", c.red("[FAIL]"), name, err)
-			}
+	}
+	passes := func(name string) bool {
+		t, ok := unchecked[name]
+		if !ok {
+			return true
 		}
+		delete(unchecked, name)
+		err := check(t)
+		if err == nil {
+			return true
+		}
+		report.Failed++
+		report.Fixes = append(report.Fixes, doctorFixResultJSON{Name: name, Error: err.Error()})
+		if !asJSON {
+			fmt.Printf("%s %-14s %v\n", c.red("[FAIL]"), name, err)
+		}
+		return false
 	}
 
 	for _, f := range findings {
-		if f.Status != doctor.StatusWarn || len(f.FixCmd) == 0 || refused[f.Name] {
+		if f.Status != doctor.StatusWarn || len(f.FixCmd) == 0 || !passes(f.Name) {
 			continue
 		}
 		args := f.FixCmd[1:]
@@ -547,6 +557,9 @@ func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, check fun
 			}
 		}
 		report.Fixes = append(report.Fixes, res)
+	}
+	for _, t := range targets {
+		passes("cache:" + t.Name) // the targets without a fixable warning
 	}
 
 	if asJSON {

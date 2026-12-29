@@ -187,3 +187,40 @@ func TestPathCheck(t *testing.T) {
 		t.Errorf("got %v for a missing path", err)
 	}
 }
+
+// The first fix makes the second target lead to the home directory.
+func TestDoctorFixChecksAPathRightBeforeItsCommand(t *testing.T) {
+	for _, second := range []string{"count", "swap"} {
+		t.Run(second, func(t *testing.T) {
+			f := newRunFixture(t)
+			starts := countStarts(t, f)
+			dir := filepath.Join(f.dir, "fail")
+			swaps := filepath.Join(f.dir, "bin", "swaps")
+			writeFile(t, filepath.Join(f.dir, "home", "notes"), "0123456789", 0o644)
+			writeFile(t, filepath.Join(f.dir, "bin", "swap"), fmt.Sprintf(
+				"#!/bin/sh\necho swap >> %s\n/bin/mv %s %s.old\n/bin/ln -s %s %s\n",
+				swaps, dir, dir, filepath.Join(f.dir, "home"), dir), 0o755)
+			config := filepath.Join(f.dir, "swap.toml")
+			writeFile(t, config, fmt.Sprintf(`mode = "replace"
+[[target]]
+name = "t0"
+path = %q
+max_size = "1B"
+prune_cmd = ["swap"]
+[[target]]
+name = "t1"
+path = %q
+max_size = "1B"
+prune_cmd = [%q]
+`, filepath.Join(f.dir, "tidy"), dir, second), 0o644)
+
+			code, out := combinedOutput(t, func() int { return cmdDoctor([]string{"--fix", "--config", config}) })
+			if code != 1 || strings.Count(out, "cache:t1") != 1 || !strings.Contains(out, "[FAIL] cache:t1       refused: ") {
+				t.Errorf("exit %d, want 1 and one refusal of t1: %s", code, out)
+			}
+			if swapped, err := os.ReadFile(swaps); err != nil || string(swapped) != "swap\n" || starts() != 0 {
+				t.Errorf("swap ran %q (%v) and count %d times, want only the first command, once", swapped, err, starts())
+			}
+		})
+	}
+}
