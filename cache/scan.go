@@ -26,6 +26,8 @@ type ScanResult struct {
 	AllocatedBytes int64 `json:"-"` // the disk space that TotalBytes takes
 	Files          []FileEntry
 	Exists         bool
+
+	root string // the directory that Scan walked: Dir, or where it leads when it is itself a link
 }
 
 // Allocated returns a copy whose TotalBytes and file sizes are the allocated ones, for code that knows one size.
@@ -247,6 +249,11 @@ func Scan(dir string) (ScanResult, error) {
 	if res, err, ok := scanFullFast(dir); ok {
 		return res, err
 	}
+	return scanPortable(dir)
+}
+
+// scanPortable is Scan where no scanner is written for the system.
+func scanPortable(dir string) (ScanResult, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -270,7 +277,7 @@ func Scan(dir string) (ScanResult, error) {
 		walkRoot = resolved
 	}
 
-	res := ScanResult{Dir: dir, Exists: true}
+	res := ScanResult{Dir: dir, Exists: true, root: walkRoot}
 	seen := make(map[fileID]struct{})
 	err = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {

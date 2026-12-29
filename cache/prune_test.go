@@ -124,6 +124,28 @@ func TestRemoveFile(t *testing.T) {
 			},
 			err: eviction.ErrInUse,
 		},
+		"replaced by another file with the same times": {
+			change: func(t *testing.T, path string) {
+				other := filepath.Join(t.TempDir(), "other")
+				writeSizedFile(t, other, 100, old)
+				if err := os.Rename(other, path); err != nil {
+					t.Fatal(err)
+				}
+			},
+			err: eviction.ErrInUse,
+		},
+		"its directory moved out and replaced by a link": {
+			change: func(t *testing.T, path string) {
+				dir, outside := filepath.Dir(path), filepath.Join(t.TempDir(), "outside")
+				if err := os.Rename(dir, outside); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(outside, dir); err != nil {
+					t.Fatal(err)
+				}
+			},
+			err: eviction.ErrInUse,
+		},
 		"already gone": {
 			change: func(t *testing.T, path string) {
 				if err := os.Remove(path); err != nil {
@@ -135,21 +157,111 @@ func TestRemoveFile(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeSizedFile(t, filepath.Join(dir, "f"), 100, old)
+			writeSizedFile(t, filepath.Join(dir, "sub", "f"), 100, old)
 			scan, err := Scan(dir)
 			if err != nil || len(scan.Files) != 1 {
 				t.Fatalf("scan: %+v, %v", scan, err)
 			}
 			f := scan.Files[0]
+			d, err := openDeleter(scan.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer d.close()
 			tc.change(t, f.Path)
 
-			if err := removeFile(f); !errors.Is(err, tc.err) {
+			if err := d.remove(f); !errors.Is(err, tc.err) {
 				t.Errorf("error %v, want %v", err, tc.err)
 			}
 			if _, err := os.Lstat(f.Path); os.IsNotExist(err) != tc.gone {
 				t.Errorf("lstat afterwards: %v, want gone=%v", err, tc.gone)
 			}
 		})
+	}
+}
+
+// A link that got the times and the inode number of the deleted file differs from it only in its type.
+func TestRemoveFileKeepsALinkThatLooksLikeTheFile(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "f")
+	if err := os.Symlink("target", link); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _, _ := getHardlinkID(info)
+	d, err := openDeleter(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close()
+
+	if err := d.remove(FileEntry{Path: link, LastAccess: lastAccessTime(info), ID: id}); !errors.Is(err, eviction.ErrInUse) {
+		t.Errorf("error %v, want %v", err, eviction.ErrInUse)
+	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestRemoveFileWithoutAKnownInode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "f")
+	writeSizedFile(t, path, 100, time.Now().Add(-10*time.Hour))
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := openDeleter(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close()
+
+	if err := d.remove(FileEntry{Path: path, LastAccess: lastAccessTime(info)}); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Errorf("lstat afterwards: %v, want it gone", err)
+	}
+}
+
+func TestPruneNamesTheWholePathInAnError(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root deletes in a read-only directory")
+	}
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	writeSizedFile(t, filepath.Join(sub, "f"), 100, time.Now().Add(-10*time.Hour))
+	if err := os.Chmod(sub, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(sub, 0o755) })
+
+	_, err := Prune(PruneInput{Dir: dir, MaxAge: time.Hour})
+	if want := "remove " + filepath.Join(sub, "f") + ": permission denied"; err == nil || err.Error() != want {
+		t.Errorf("error %v, want %s", err, want)
+	}
+}
+
+func TestPruneThroughALinkAtTheTop(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "real", "sub", "f")
+	writeSizedFile(t, file, 100, time.Now().Add(-10*time.Hour))
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(filepath.Join(root, "real"), link); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{link, link + "/"} {
+		writeSizedFile(t, file, 100, time.Now().Add(-10*time.Hour))
+		if out, err := Prune(PruneInput{Dir: dir, MaxAge: time.Hour}); err != nil || out.RemovedFiles != 1 {
+			t.Errorf("%s: %+v, %v, want one file removed", dir, out, err)
+		}
+		if _, err := os.Lstat(file); !os.IsNotExist(err) {
+			t.Errorf("%s: lstat afterwards: %v, want it gone", dir, err)
+		}
 	}
 }
 

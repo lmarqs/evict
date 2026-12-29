@@ -19,16 +19,13 @@ func lastAccessTime(info fs.FileInfo) time.Time {
 	return info.ModTime()
 }
 
-// getHardlinkID returns the identity of a file with several links, whether it has them, and how many, 0 when unknown.
+// getHardlinkID returns which file it is, whether it has several links, and how many: zero values when unknown.
 func getHardlinkID(info fs.FileInfo) (fileID, bool, uint64) {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return fileID{}, false, 0
 	}
-	if st.Nlink <= 1 {
-		return fileID{}, false, uint64(st.Nlink)
-	}
-	return fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}, true, uint64(st.Nlink)
+	return fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}, st.Nlink > 1, uint64(st.Nlink)
 }
 
 func isTransientDirErr(err error) bool {

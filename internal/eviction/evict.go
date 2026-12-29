@@ -19,8 +19,8 @@ type File struct {
 	Size       int64
 	Allocated  int64 `json:"-"` // the disk space it takes, where Size is what it holds
 	LastAccess time.Time
-	ID         FileID `json:"-"`
-	HasID      bool   `json:"-"` // true if the file may have other hardlinks, which share ID
+	ID         FileID `json:"-"` // which file it is; zero when unknown
+	HasID      bool   `json:"-"` // true if the file has other hardlinks, which share ID
 	Links      uint64 `json:"-"` // all hardlinks of the file, also those outside the cache; 0 when unknown
 }
 

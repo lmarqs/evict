@@ -4,6 +4,7 @@ package cache
 
 import (
 	"crypto/rand"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -37,6 +38,63 @@ func blocksOf(t *testing.T, paths ...string) int64 {
 	return total
 }
 
+type scanner = func(dir string) (ScanResult, error)
+
+// allScanners returns every scanner that lists files, and every one that only adds up sizes.
+func allScanners(t *testing.T) (full, totals map[string]scanner) {
+	t.Helper()
+	full = map[string]scanner{"Scan": Scan, "scanPortable": scanPortable}
+	totals = map[string]scanner{"ScanTotals": ScanTotals, "scanTotalsPortable": scanTotalsPortable}
+	backendFull, backendTotals := backendScanners(t)
+	maps.Copy(full, backendFull)
+	maps.Copy(totals, backendTotals)
+	return full, totals
+}
+
+func TestScannersRecordWhichFileItIs(t *testing.T) {
+	dir := t.TempDir()
+	alone, linked := filepath.Join(dir, "alone"), filepath.Join(dir, "sub", "linked")
+	writeSizedFile(t, alone, 10, time.Now().Add(-time.Hour))
+	writeSizedFile(t, linked, 20, time.Now().Add(-2*time.Hour))
+	if err := os.Link(linked, filepath.Join(t.TempDir(), "outside")); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]FileEntry{}
+	for path, links := range map[string]uint64{alone: 1, linked: 2} {
+		var st syscall.Stat_t
+		if err := syscall.Lstat(path, &st); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[path] = FileEntry{
+			Path: path, Size: info.Size(), LastAccess: info.ModTime(),
+			ID: fileID{Dev: uint64(st.Dev), Ino: uint64(st.Ino)}, HasID: links > 1, Links: links,
+		}
+	}
+
+	scanners, _ := allScanners(t)
+	for name, scan := range scanners {
+		res, err := scan(dir)
+		if err != nil || len(res.Files) != len(want) || res.root != dir {
+			t.Errorf("%s: %+v, %v, want %d files under %s", name, res, err, len(want), dir)
+		}
+		for _, f := range res.Files {
+			f.Allocated = 0 // TestAllocatedMatchesStat covers it
+			if w := want[f.Path]; !f.LastAccess.Equal(w.LastAccess) {
+				t.Errorf("%s: %s was last used %s, want %s", name, f.Path, f.LastAccess, w.LastAccess)
+			}
+			f.LastAccess = want[f.Path].LastAccess
+			if f != want[f.Path] {
+				t.Errorf("%s: got %+v, want %+v", name, f, want[f.Path])
+			}
+		}
+	}
+}
+
 func TestAllocatedMatchesStat(t *testing.T) {
 	dir := t.TempDir()
 	sparse, full := filepath.Join(dir, "sparse"), filepath.Join(dir, "full")
@@ -50,9 +108,8 @@ func TestAllocatedMatchesStat(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	scanners := map[string]func(string) (ScanResult, error){
-		"Scan": Scan, "ScanTotals": ScanTotals, "scanTotalsPortable": scanTotalsPortable,
-	}
+	scanners, totals := allScanners(t)
+	maps.Copy(scanners, totals)
 	// ZFS allocates some seconds after a write, so only a scan between two equal readings counts.
 	for range 10 {
 		before := blocksOf(t, sparse, full)
