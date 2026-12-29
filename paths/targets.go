@@ -3,8 +3,8 @@ package paths
 
 import (
 	"os"
-	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/alexrios/evict/internal/eviction"
@@ -26,7 +26,7 @@ func DefaultTargets() []Target {
 	}
 	cacheRoot, err := os.UserCacheDir()
 	if err != nil && home != "" {
-		cacheRoot = filepath.Join(home, ".cache")
+		cacheRoot = join(home, ".cache")
 	}
 
 	var targets []Target
@@ -41,7 +41,7 @@ func DefaultTargets() []Target {
 	if env := os.Getenv("GOCACHE"); env != "" {
 		add(Target{Name: "go-build", Dir: env, MaxAge: 30 * day, MaxBytes: 10 * GiB})
 	} else if cacheRoot != "" {
-		add(Target{Name: "go-build", Dir: filepath.Join(cacheRoot, "go-build"), MaxAge: 30 * day, MaxBytes: 10 * GiB})
+		add(Target{Name: "go-build", Dir: join(cacheRoot, "go-build"), MaxAge: 30 * day, MaxBytes: 10 * GiB})
 	}
 
 	if env := os.Getenv("GOMODCACHE"); env != "" {
@@ -49,9 +49,9 @@ func DefaultTargets() []Target {
 	} else if home != "" {
 		goPath := os.Getenv("GOPATH")
 		if goPath == "" {
-			goPath = filepath.Join(home, "go")
+			goPath = join(home, "go")
 		}
-		add(Target{Name: "go-mod", Dir: filepath.Join(goPath, "pkg", "mod"), MaxAge: 60 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true, Note: "safe to re-download"})
+		add(Target{Name: "go-mod", Dir: join(goPath, "pkg/mod"), MaxAge: 60 * day, MaxBytes: 10 * GiB, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true, Note: "safe to re-download"})
 	}
 
 	if env := os.Getenv("ZIG_GLOBAL_CACHE_DIR"); env != "" {
@@ -67,29 +67,34 @@ func DefaultTargets() []Target {
 	}
 
 	if cacheRoot != "" {
-		add(Target{Name: "mise", Dir: filepath.Join(cacheRoot, "mise"), MaxAge: 30 * day, MaxBytes: 4 * GiB})
+		add(Target{Name: "mise", Dir: join(cacheRoot, "mise"), MaxAge: 30 * day, MaxBytes: 4 * GiB})
 	}
 
 	if home != "" {
 		pnpmStore := pnpmStoreDir(home)
 		add(Target{Name: "pnpm", Dir: pnpmStore, MaxAge: 30 * day, MaxBytes: 5 * GiB, PruneCmd: []string{"pnpm", "store", "prune"}, IsDirOnly: true})
-		add(Target{Name: "npm", Dir: filepath.Join(home, ".npm"), MaxAge: 30 * day, MaxBytes: 3 * GiB})
+		add(Target{Name: "npm", Dir: join(home, ".npm"), MaxAge: 30 * day, MaxBytes: 3 * GiB})
 	}
 
 	return targets
+}
+
+// join keeps a ".." in root, which filepath.Join would hide from the runner, which refuses it.
+func join(root, rel string) string {
+	return strings.TrimRight(root, "/") + "/" + rel
 }
 
 // xdgCacheDir resolves tools (like uv and zig) that follow XDG_CACHE_HOME / ~/.cache
 // on both Linux and macOS rather than ~/Library/Caches.
 func xdgCacheDir(home, cacheRoot, name string) string {
 	if xdg := os.Getenv("XDG_CACHE_HOME"); xdg != "" {
-		return filepath.Join(xdg, name)
+		return join(xdg, name)
 	}
 	if home != "" {
-		return filepath.Join(home, ".cache", name)
+		return join(home, ".cache/"+name)
 	}
 	if cacheRoot != "" {
-		return filepath.Join(cacheRoot, name)
+		return join(cacheRoot, name)
 	}
 	return ""
 }
@@ -97,15 +102,15 @@ func xdgCacheDir(home, cacheRoot, name string) string {
 func pnpmStoreDir(home string) string {
 	switch runtime.GOOS {
 	case "darwin":
-		return filepath.Join(home, "Library", "pnpm", "store")
+		return join(home, "Library/pnpm/store")
 	default:
 		if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
-			return filepath.Join(xdg, "pnpm", "store")
+			return join(xdg, "pnpm/store")
 		}
-		legacy := filepath.Join(home, ".pnpm-store")
+		legacy := join(home, ".pnpm-store")
 		if _, err := os.Stat(legacy); err == nil {
 			return legacy
 		}
-		return filepath.Join(home, ".local", "share", "pnpm", "store")
+		return join(home, ".local/share/pnpm/store")
 	}
 }
