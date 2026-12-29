@@ -64,7 +64,7 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 		due := true
 		var err error
 		if opts.Fix || t.IsNative() {
-			due, err = r.overLimit(t)
+			due, err = r.isDue(t, opts)
 		}
 		if opts.Fix {
 			r.Index.Forget(t.Dir) // the entry may hold an older size
@@ -91,10 +91,15 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 	return results
 }
 
-// overLimit is false for a cache that is missing or that cannot be measured.
-func (r Runner) overLimit(t Target) (bool, error) {
+// isDue measures t to tell whether it is over its limit. A native target without a limit is always due, but not in a fix,
+// which is for limits only. A missing cache is never due.
+func (r Runner) isDue(t Target, opts Options) (bool, error) {
 	bytes, exists, err := r.Caches.Size(t.Dir)
-	return err == nil && exists && t.OverLimit(bytes), err
+	if err != nil || !exists {
+		return false, err
+	}
+	hasLimit := t.MaxBytes > 0
+	return t.OverLimit(bytes) || !hasLimit && !opts.Fix, nil
 }
 
 func (r Runner) evictFiles(t Target, opts Options) (Result, bool) {

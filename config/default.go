@@ -32,7 +32,7 @@ const targetsComment = `
 #              read but never written may look older than it is.
 #   max_size   Delete the least recently used files over this size, such as "5GiB". Without it, there is no limit.
 #   prune_cmd  Run this command instead of deleting files, such as ["brew", "cleanup", "--prune=30"].
-#              It runs only when the cache is over max_size, which it needs.
+#              It runs when the cache is over max_size, or on each run without a max_size.
 #              It cleans the directory that the tool chooses, whatever path says, so name that directory to the tool: as an
 #              argument, or as a variable with ["env", "NAME=value", ...]. $ and ~ mean nothing here.
 #   category, note   Text for you.

@@ -288,9 +288,6 @@ func newTarget(tc TargetConfig) (paths.Target, error) {
 			return fail("max_size", err)
 		}
 	}
-	if t.IsNative() && t.MaxBytes <= 0 {
-		return paths.Target{}, fmt.Errorf("%s has prune_cmd without max_size; the command runs only over that size", targetEntry(t.Name))
-	}
 	return t, nil
 }
 

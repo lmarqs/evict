@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alexrios/evict/paths"
 )
 
 // nativeConfig writes a configuration with one target per directory, each limited to maxSize, that runs command.
@@ -53,6 +55,27 @@ func TestNativeCommandStartsBehindALink(t *testing.T) {
 		if code, out := combinedOutput(t, command); code != 0 || starts() != i+1 {
 			t.Errorf("command %d: exit %d, want 0 and one start: %s", i, code, out)
 		}
+	}
+}
+
+func TestACommandWithoutAMaxSizeRunsEachTime(t *testing.T) {
+	f := newRunFixture(t)
+	starts := countStarts(t, f)
+	dir := filepath.Join(f.dir, "tidy")
+	config := filepath.Join(f.dir, "unlimited.toml")
+	writeFile(t, config, fmt.Sprintf("[[target]]\nname = \"t0\"\npath = %q\nprune_cmd = [\"count\"]\n", dir), 0o644)
+	run := func() int { return cmdRun([]string{"--config", config}) }
+	for i := range 2 {
+		if code, out := combinedOutput(t, run); code != 0 || !strings.Contains(out, "[RUN]  t0         count\n") || starts() != i+1 {
+			t.Errorf("run %d: exit %d, want 0 and start %d: %s", i, code, i+1, out)
+		}
+	}
+	target := paths.Target{Name: "t0", Dir: dir, PruneCmd: []string{"count"}, IsDirOnly: true}
+	if r, ran := screenPrune(false)(target, false); !ran || r.Err != nil || starts() != 3 {
+		t.Errorf("x: ran=%v, error %v, %d starts, want a third", ran, r.Err, starts())
+	}
+	if code, out := combinedOutput(t, func() int { return cmdDoctor([]string{"--fix", "--config", config}) }); code != 0 || starts() != 3 {
+		t.Errorf("doctor --fix: exit %d, %d starts, want 0 and no other: %s", code, starts(), out)
 	}
 }
 

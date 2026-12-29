@@ -1,24 +1,25 @@
 package config
 
 import (
-	"strings"
+	"slices"
 	"testing"
 )
 
-func TestParseRefusesACommandThatWouldNeverRun(t *testing.T) {
-	const entry = "[[target]]\nname = \"x\"\npath = \"/a\"\n"
-	for lines, want := range map[string]string{
-		"prune_cmd = [\"tidy\"]\n":                                               `target "x" has prune_cmd without max_size`,
-		"prune_cmd = [\"tidy\"]\nmax_size = \"0\"\n":                             `target "x" has prune_cmd without max_size`,
-		"prune_cmd = [\"tidy\"]\nmax_age = \"1d\"\n":                             `target "x" has prune_cmd without max_size`,
-		"prune_cmd = [\"tidy\"]\nmax_size = \"1B\"\nprune_env = { A = \"b\" }\n": "prune_env",
-		"prune_cmd = [\"tidy\"]\nmax_size = \"1B\"\n":                            "",
-		"prune_cmd = []\n":                                                       "",
-		"prune_cmd = [\"tidy\"]\ndisabled = true\n":                              "",
+func TestParsePruneCmd(t *testing.T) {
+	const entry = "[[target]]\nname = \"x\"\npath = \"/a\"\nprune_cmd = [\"tidy\", \"$HOME\"]\n"
+	for limits, bytes := range map[string]int64{
+		"":                     0,
+		"max_size = \"0\"\n":   0,
+		"max_age = \"1d\"\n":   0,
+		"max_size = \"1KB\"\n": 1000,
 	} {
-		_, err := Parse([]byte(entry+lines), "test.toml")
-		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
-			t.Errorf("%q: got the error %v, want %q", lines, err, want)
+		res, err := Parse([]byte(entry+limits), "test.toml")
+		if err != nil {
+			t.Errorf("%q: %v", limits, err)
+			continue
+		}
+		if got := res.Targets[0]; !got.IsNative() || !slices.Equal(got.PruneCmd, []string{"tidy", "$HOME"}) || got.MaxBytes != bytes {
+			t.Errorf("%q: got %+v, want the command as written and %d bytes", limits, got, bytes)
 		}
 	}
 }

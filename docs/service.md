@@ -66,7 +66,7 @@ sudo journalctl -u evict@alice
 The journal has a line for each cache that the service handled:
 
 - `[OK]` with the amount reclaimed, which can be `0 B`, for a cache whose files evict deletes itself.
-- `[RUN]` with the command, for a cache with a `prune_cmd` that is over its `max_size`.
+- `[RUN]` with the command, for a cache with a `prune_cmd` that is over its `max_size` or has none.
 - `[WARN]` with the reason, for a cache that could not be trimmed. The others are still trimmed, but the service fails.
 
 A cache without a line was skipped, and the service succeeds all the same. evict skips a cache whose directory does not

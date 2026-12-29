@@ -141,7 +141,6 @@ Other `*.toml` files in the same directory (for example `~/.config/evict/sccache
 The configuration fails to load, and the command does nothing, when:
 
 - an entry has no `name`, a `[[target]]` no `path`, or a `[[check]]` no `type`;
-- a `[[target]]` has a `prune_cmd` and no `max_size`, or `max_size = "0"`, because the command [would never run](#when-a-prune_cmd-runs);
 - a value is not valid, or a key is unknown.
 
 An entry whose `os` is another system, and a target with `disabled = true`, count as absent. A check with `enabled = false` does not run.
@@ -215,7 +214,7 @@ The words of `prune_cmd` are used as written: `~` and `$HOME` mean nothing there
 
 ### When a `prune_cmd` runs
 
-`evict run`, `x` in the TUI and `evict doctor --fix` run a `prune_cmd` only when its cache is over `max_size`. `max_age` and `--max-age` do not start it.
+With a `max_size`, `evict run`, `x` in the TUI and `evict doctor --fix` run a `prune_cmd` when its cache is over that size. Without one, or with `max_size = "0"`, each `evict run` and each `x` runs it, and `evict doctor --fix` does not. `max_age` and `--max-age` have no effect on it.
 
 It does not run when `path` does not exist, or when `evict` [cannot measure](#which-directory-a-path-names) the cache. `evict run` and the TUI also skip a command whose first word is not installed. That word is `env` in the example above, so a missing `go` is a failed command there.
 
