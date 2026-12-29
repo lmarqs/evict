@@ -13,7 +13,7 @@ MemoryMax=1G
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-# ProtectSystem= leaves /home writable.
+# ProtectSystem= leaves /home writable. With yes or tmpfs, evict could not find the caches there.
 ProtectHome=read-only
 # The only directories evict can delete in, whatever the settings say. Add one in a drop-in.
 ReadWritePaths=-/home/%i/.cache

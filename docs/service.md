@@ -36,7 +36,7 @@ To upgrade, repeat all of them except the one that copies `config.example`, whic
 | Size index | `~/.cache/evict/index.json` | the user |
 
 Keep the settings writable only by root: they can name programs, which the service runs as each user it is enabled for.
-The size index holds the last known size of each cache, and evict rebuilds it when it is missing.
+The size index holds the last known size of each cache; `evict status` writes it again when it is missing.
 
 Run by hand without `--config`, `evict` still reads the user's own `~/.config/evict/`.
 
@@ -57,8 +57,12 @@ sudo journalctl -u evict@alice
 ```
 
 The service fails when any cache could not be trimmed; the journal names that cache, and the others are still trimmed.
-Two messages in the journal point to the setup:
+These messages in the journal point to the setup:
 
+- `evict: parse /etc/evict/config.toml: …`: the settings have a mistake, such as a `max_size` without a unit, and no
+  cache was trimmed.
+- `refused: …`: evict does not delete in that directory, for example because its path contains `..`, or because evict
+  cannot look at it or at the user's home. The [README](../README.md#refused-directories) lists the reasons.
 - `read-only file system`: the settings name a directory that the service cannot write in. The next section allows one.
 - `evict not started: … is writable`: systemd did not make the user's home read-only, so evict would have run
   unconfined; nothing was trimmed. In some containers systemd cannot do it: run the service on the host or in a virtual
@@ -84,6 +88,9 @@ ReadWritePaths=-/home/alice/.ccache
 The `-` lets the service start while the directory does not exist. `sudo systemctl edit evict@.service` makes the change
 for every user instead; write `%i` there for the user name.
 
+Write the target's `path` in full or with `~`. A variable that a login shell sets, such as `$XDG_CACHE_HOME`, is unset
+in the service and makes the whole run fail, although the same settings work when you try them by hand.
+
 Choose only caches that survive losing single files, because evict deletes file by file. `config.example` names some
 that do not.
 
@@ -101,3 +108,12 @@ ReadWritePaths=-/srv/home/alice/.npm/_cacache
 ```
 
 The settings need no change, because `~` in them is the home of the user the service runs as.
+
+## Keep `ProtectHome=read-only`
+
+The two stricter values of `ProtectHome=` stop the trimming, because evict has to see the caches, and the home, which it
+refuses to delete:
+
+- `yes` makes the home unreadable. evict refuses every cache, and the service fails.
+- `tmpfs` puts an empty directory in place of `/home`. evict skips a cache that does not exist, so the service succeeds
+  and trims nothing there.
