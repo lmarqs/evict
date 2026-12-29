@@ -20,6 +20,7 @@ func TestProtectedDirs(t *testing.T) {
 	for home, want := range map[string][]string{
 		"/elsewhere": {"/elsewhere", account.HomeDir},
 		"":           {account.HomeDir},
+		"relative":   {"relative", account.HomeDir}, // for the runner to refuse
 	} {
 		t.Setenv("HOME", home)
 		got := protectedDirs()
@@ -30,6 +31,47 @@ func TestProtectedDirs(t *testing.T) {
 		}
 		if slices.Contains(got, "") {
 			t.Errorf("HOME=%q: got an empty path in %q", home, got)
+		}
+	}
+}
+
+func TestSame(t *testing.T) {
+	dir := t.TempDir()
+	real, link, file := filepath.Join(dir, "real"), filepath.Join(dir, "link"), filepath.Join(dir, "file")
+	locked := filepath.Join(dir, "locked")
+	for _, path := range []string{real, filepath.Join(locked, "inside")} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, file, "x", 0o644)
+
+	missing := filepath.Join(dir, "missing")
+	for _, tc := range []struct {
+		a, b string
+		same bool
+	}{{link, real, true}, {real, dir, false}, {missing, real, false}, {real, missing, false}} {
+		if same, err := (diskCaches{}).Same(tc.a, tc.b); err != nil || same != tc.same {
+			t.Errorf("%s and %s: %v, %v, want %v", tc.a, tc.b, same, err, tc.same)
+		}
+	}
+
+	unknown := []string{filepath.Join(file, "below-a-file")}
+	if os.Getuid() != 0 { // root reads everything
+		if err := os.Chmod(locked, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+		unknown = append(unknown, filepath.Join(locked, "inside"))
+	}
+	for _, path := range unknown {
+		for _, pair := range [][2]string{{path, real}, {real, path}} {
+			if same, err := (diskCaches{}).Same(pair[0], pair[1]); err == nil {
+				t.Errorf("%q: got %v without an error", pair, same)
+			}
 		}
 	}
 }

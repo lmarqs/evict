@@ -302,6 +302,61 @@ func TestRunRefusesHomeThroughALink(t *testing.T) {
 	}
 }
 
+// The kernel resolves home/link/.. to the parent of the link's target, and filepath.Clean to home.
+func TestRunRefusesDotDotThroughALink(t *testing.T) {
+	f := newRunFixture(t)
+	home := filepath.Join(f.dir, "home")
+	kept := filepath.Join(home, "notes")
+	writeFile(t, kept, "0123456789", 0o644)
+	if err := os.MkdirAll(filepath.Join(f.dir, "elsewhere", "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(f.dir, "elsewhere", "sub"), filepath.Join(home, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	config := filepath.Join(f.dir, "dotdot.toml")
+	writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", home+"/link/../"), 0o644)
+	code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
+	if code != 1 || !strings.Contains(out, `contains ".."`) {
+		t.Errorf("exit %d, want 1 and a refusal: %s", code, out)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestRunWithoutAnAbsoluteHome(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set   func(t *testing.T)
+		error string
+	}{
+		"relative": {func(t *testing.T) { t.Setenv("HOME", "home") }, "refused: $HOME is not an absolute path"},
+		"empty":    {func(t *testing.T) { t.Setenv("HOME", "") }, ""},
+		"unset":    {func(t *testing.T) { os.Unsetenv("HOME") }, ""}, // the fixture's Setenv restores it
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRunFixture(t)
+			t.Chdir(f.dir)
+			dir := filepath.Join(f.dir, "home")
+			file := filepath.Join(dir, "notes")
+			writeFile(t, file, "0123456789", 0o644)
+			config := filepath.Join(f.dir, "one.toml")
+			writeFile(t, config, fmt.Sprintf("mode = \"replace\"\n[[target]]\nname = \"x\"\npath = %q\nmin_age = \"0\"\nmax_size = \"1B\"\n", dir), 0o644)
+
+			tc.set(t)
+			code, out := combinedOutput(t, func() int { return cmdRun([]string{"--config", config}) })
+			_, err := os.Stat(file)
+			if tc.error != "" && (code != 1 || !strings.Contains(out, tc.error) || err != nil) {
+				t.Errorf("exit %d, stat %v, want 1, the file kept and %q: %s", code, err, tc.error, out)
+			}
+			if tc.error == "" && (code != 0 || !os.IsNotExist(err)) {
+				t.Errorf("exit %d, stat %v, want 0 and the file gone: %s", code, err, out)
+			}
+		})
+	}
+}
+
 func TestRunExitCode(t *testing.T) {
 	for name, want := range map[string]int{"fail": 1, "tidy": 0} {
 		t.Run(name, func(t *testing.T) {

@@ -2,16 +2,19 @@ package eviction
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"time"
 )
 
 // Caches reaches the cache directories.
 type Caches interface {
 	Exists(dir string) bool
-	// Same reports whether a and b lead to the same existing directory, whatever their spelling and links.
-	Same(a, b string) bool
+	// Same reports whether a and b lead to the same directory, whatever their spelling and links. A missing one is the
+	// same as none; any other failure to look at them is an error.
+	Same(a, b string) (bool, error)
 	// Size reports a missing directory as exists=false, without an error.
 	Size(dir string) (bytes int64, exists bool, err error)
 	// Evict applies limits to the files in dir. A missing directory gives an Outcome that does not exist.
@@ -35,7 +38,8 @@ type Runner struct {
 	Caches   Caches
 	Commands Commands
 	Index    Index
-	// Protected holds absolute paths, the home directories. A target that is or contains one is refused, as / always is.
+	// Protected holds the home directories. A target that is or contains one is refused, as / always is. Every target is
+	// refused when there is none, or when one is not absolute, which only $HOME can be.
 	Protected []string
 	// Started is told of a native command before it runs, or in a dry run instead of running it.
 	Started func(Result)
@@ -78,17 +82,32 @@ func (r Runner) Run(targets []Target, opts Options) []Result {
 	return results
 }
 
-// refuse returns an error for a directory in which a deletion would reach beyond a cache.
+// refuse returns an error for a directory in which a deletion would reach beyond a cache, or when it cannot tell.
 func (r Runner) refuse(dir string) error {
+	if len(r.Protected) == 0 {
+		return errors.New("refused: the home directory is unknown")
+	}
+	if slices.ContainsFunc(r.Protected, func(home string) bool { return !path.IsAbs(home) }) {
+		return errors.New("refused: $HOME is not an absolute path")
+	}
 	if !path.IsAbs(dir) {
 		return fmt.Errorf("refused: %q is not an absolute path", dir)
 	}
-	if r.Caches.Same(dir, "/") {
+	if hasDotDot(dir) {
+		return fmt.Errorf("refused: %q contains \"..\"", dir)
+	}
+	if root, err := r.Caches.Same(path.Clean(dir), "/"); err != nil {
+		return fmt.Errorf("refused: %w", err)
+	} else if root {
 		return fmt.Errorf("refused: %q is the root directory", dir)
 	}
 	for _, home := range r.Protected {
-		for at := path.Clean(home); path.IsAbs(at) && at != "/"; at = path.Dir(at) {
-			if r.Caches.Same(dir, at) {
+		for at := path.Clean(home); at != "/"; at = path.Dir(at) {
+			same, err := r.Caches.Same(path.Clean(dir), at)
+			if err != nil {
+				return fmt.Errorf("refused: %w", err)
+			}
+			if same {
 				return fmt.Errorf("refused: %q is or contains the home directory %s", dir, home)
 			}
 		}
@@ -96,9 +115,24 @@ func (r Runner) refuse(dir string) error {
 	return nil
 }
 
+// hasDotDot finds the element that path.Clean and the kernel resolve differently after a symbolic link.
+func hasDotDot(dir string) bool {
+	for dir != "" {
+		parent, last := path.Split(dir)
+		if last == ".." {
+			return true
+		}
+		if parent == "" {
+			return false
+		}
+		dir = parent[:len(parent)-1]
+	}
+	return false
+}
+
 func (r Runner) evictFiles(t Target, opts Options) (Result, bool) {
 	limits := Limits{MaxAge: cmp.Or(opts.MaxAge, t.MaxAge), MinAge: t.MinAge, MaxBytes: t.MaxBytes}
-	outcome, err := r.Caches.Evict(t.Dir, limits, opts.DryRun)
+	outcome, err := r.Caches.Evict(path.Clean(t.Dir), limits, opts.DryRun)
 	if err == nil && !outcome.Exists {
 		return Result{}, false
 	}
@@ -121,7 +155,7 @@ func (r Runner) runNative(t Target, opts Options) (Result, bool) {
 		return Result{}, false
 	}
 	if t.wipes() {
-		bytes, exists, err := r.Caches.Size(t.Dir)
+		bytes, exists, err := r.Caches.Size(path.Clean(t.Dir))
 		if err != nil {
 			return r.finish(Result{Target: t, Err: err}), true
 		}
@@ -129,7 +163,7 @@ func (r Runner) runNative(t Target, opts Options) (Result, bool) {
 			return Result{}, false
 		}
 	}
-	if !r.Caches.Exists(t.Dir) || !r.Commands.Installed(t.PruneCmd[0]) {
+	if !r.Caches.Exists(path.Clean(t.Dir)) || !r.Commands.Installed(t.PruneCmd[0]) {
 		return Result{}, false
 	}
 

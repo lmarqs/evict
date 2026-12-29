@@ -24,15 +24,18 @@ func (f *fakes) logf(format string, args ...any) { f.log = append(f.log, fmt.Spr
 
 func (f *fakes) Exists(dir string) bool { _, ok := f.sizes[dir]; return ok }
 
-// Same knows one link, /link, which leads to /home/u.
-func (f *fakes) Same(a, b string) bool {
+// Same knows one link, /link, which leads to /home/u, and one directory that cannot be read, /locked.
+func (f *fakes) Same(a, b string) (bool, error) {
+	if a == "/locked" || b == "/locked" {
+		return false, errBroken
+	}
 	follow := func(dir string) string {
 		if dir == "/link" {
 			return "/home/u"
 		}
 		return dir
 	}
-	return follow(a) == follow(b)
+	return follow(a) == follow(b), nil
 }
 
 func (f *fakes) Size(dir string) (int64, bool, error) {
@@ -114,8 +117,9 @@ func TestRun(t *testing.T) {
 			}
 			results := Runner{
 				Caches: f, Commands: f, Index: f,
-				Started:  func(Result) { f.logf("started") },
-				Finished: func(Result) { f.logf("finished") },
+				Protected: []string{"/home/u"},
+				Started:   func(Result) { f.logf("started") },
+				Finished:  func(Result) { f.logf("finished") },
 			}.Run([]Target{tc.target}, tc.opts)
 
 			if !slices.Equal(f.log, tc.log) {
@@ -132,7 +136,8 @@ func TestRun(t *testing.T) {
 }
 
 func TestRunRefuses(t *testing.T) {
-	run := func(dir string, native bool, opts Options) (*fakes, []Result) {
+	home := []string{"/home/u"}
+	run := func(dir string, protected []string, native bool, opts Options) (*fakes, []Result) {
 		f := &fakes{sizes: map[string]int64{dir: 100}, installed: []string{"uv"}}
 		target := Target{Name: "t", Dir: dir, MaxBytes: 10}
 		if native {
@@ -140,23 +145,35 @@ func TestRunRefuses(t *testing.T) {
 		}
 		return f, Runner{
 			Caches: f, Commands: f, Index: f,
-			Protected: []string{"/home/u"},
+			Protected: protected,
 			Started:   func(Result) { f.logf("started") },
 			Finished:  func(Result) { f.logf("finished") },
 		}.Run([]Target{target}, opts)
 	}
 
-	for _, tc := range []struct{ dir, err string }{
-		{"cache", `refused: "cache" is not an absolute path`},
-		{"", `refused: "" is not an absolute path`},
-		{"/", `refused: "/" is the root directory`},
-		{"/home/u", `refused: "/home/u" is or contains the home directory /home/u`},
-		{"/home", `refused: "/home" is or contains the home directory /home/u`},
-		{"/link", `refused: "/link" is or contains the home directory /home/u`},
+	for _, tc := range []struct {
+		dir       string
+		protected []string
+		err       string
+	}{
+		{"cache", home, `refused: "cache" is not an absolute path`},
+		{"", home, `refused: "" is not an absolute path`},
+		{"/c/link/../", home, `refused: "/c/link/../" contains ".."`},
+		{"/..", home, `refused: "/.." contains ".."`},
+		{"/c/../x", home, `refused: "/c/../x" contains ".."`},
+		{"/", home, `refused: "/" is the root directory`},
+		{"/home/u", home, `refused: "/home/u" is or contains the home directory /home/u`},
+		{"/home/./u/", home, `refused: "/home/./u/" is or contains the home directory /home/u`},
+		{"/home", home, `refused: "/home" is or contains the home directory /home/u`},
+		{"/link", home, `refused: "/link" is or contains the home directory /home/u`},
+		{"/locked", home, `refused: broken`},
+		{"/c", []string{"/locked"}, `refused: broken`},
+		{"/c", nil, `refused: the home directory is unknown`},
+		{"/c", []string{"home", "/home/u"}, `refused: $HOME is not an absolute path`},
 	} {
 		for _, native := range []bool{false, true} {
 			for _, dry := range []bool{false, true} {
-				f, results := run(tc.dir, native, Options{DryRun: dry})
+				f, results := run(tc.dir, tc.protected, native, Options{DryRun: dry})
 				if len(results) != 1 || results[0].Err == nil || results[0].Err.Error() != tc.err {
 					t.Errorf("%q, native=%v, dry=%v: got %+v, want the error %s", tc.dir, native, dry, results, tc.err)
 				}
@@ -167,16 +184,49 @@ func TestRunRefuses(t *testing.T) {
 		}
 	}
 
-	for _, dir := range []string{"/home/u/.cache", "/var/cache/x"} {
-		if f, results := run(dir, false, Options{}); len(results) != 1 || results[0].Err != nil || !strings.HasPrefix(f.log[0], "evict "+dir) {
+	for _, dir := range []string{"/home/u/.cache", "/var/cache/x", "/var/cache/..x"} {
+		if f, results := run(dir, home, false, Options{}); len(results) != 1 || results[0].Err != nil || !strings.HasPrefix(f.log[0], "evict "+dir) {
 			t.Errorf("%q: got %+v and did %q, want it to run", dir, results, f.log)
+		}
+	}
+}
+
+// The walk must get the very string that was checked, and the index the one from the configuration, as status does.
+func TestRunHandsOnTheCheckedPath(t *testing.T) {
+	const dir = "/var//cache/./x/"
+	for name, tc := range map[string]struct {
+		target Target
+		log    []string
+	}{
+		"files": {
+			target: Target{Dir: dir},
+			log:    []string{"evict /var/cache/x age=0s min=0s bytes=0 dry=false", "record " + dir + " 5"},
+		},
+		"native": {
+			target: Target{Dir: dir, MaxBytes: 10, PruneCmd: []string{"go", "clean", "-modcache"}, IsDirOnly: true},
+			log:    []string{"run go clean -modcache", "forget " + dir},
+		},
+	} {
+		f := &fakes{sizes: map[string]int64{"/var/cache/x": 100}, installed: []string{"go"}}
+		results := Runner{
+			Caches: f, Commands: f, Index: f, Protected: []string{"/home/u"},
+			Started: func(Result) {}, Finished: func(Result) {},
+		}.Run([]Target{tc.target}, Options{})
+		if !slices.Equal(f.log, tc.log) {
+			t.Errorf("%s: did %q, want %q", name, f.log, tc.log)
+		}
+		if len(results) != 1 || results[0].Target.Dir != dir {
+			t.Errorf("%s: got %+v, want one result for %s", name, results, dir)
 		}
 	}
 }
 
 func TestRunGoesOnAfterAFailure(t *testing.T) {
 	f := &fakes{sizes: map[string]int64{"/ok": 1}, broken: "/bad"}
-	results := Runner{Caches: f, Commands: f, Index: f, Started: func(Result) {}, Finished: func(Result) {}}.
+	results := Runner{
+		Caches: f, Commands: f, Index: f, Protected: []string{"/home/u"},
+		Started: func(Result) {}, Finished: func(Result) {},
+	}.
 		Run([]Target{{Name: "bad", Dir: "/bad"}, {Name: "ok", Dir: "/ok"}}, Options{})
 	if len(results) != 2 || results[0].Err == nil || results[1].Err != nil {
 		t.Errorf("got %+v, want a failure and then a success", results)
