@@ -171,6 +171,24 @@ func TestPruneAllocated(t *testing.T) {
 	}
 }
 
+func TestScannersFollowALinkAtTheEnd(t *testing.T) {
+	root := t.TempDir()
+	writeSizedFile(t, filepath.Join(root, "real", "f"), 7, time.Now())
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(filepath.Join(root, "real"), link); err != nil {
+		t.Fatal(err)
+	}
+	full, totals := allScanners(t)
+	maps.Copy(full, totals)
+	for name, scan := range full {
+		for _, dir := range []string{link, link + "/"} {
+			if res, err := scan(dir); err != nil || res.TotalBytes != 7 {
+				t.Errorf("%s of %s: %d bytes, %v, want 7", name, dir, res.TotalBytes, err)
+			}
+		}
+	}
+}
+
 // The kernel resolves home/link/.. to the parent of the link's target, and filepath.Clean to home.
 func TestDotDotAfterALink(t *testing.T) {
 	root := t.TempDir()
