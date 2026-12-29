@@ -17,6 +17,13 @@ if [[ -z "$tag" ]]; then
   exit
 fi
 
+# semantic-release makes the draft after the tag, and never again for a tag that exists. Without it, GoReleaser would
+# publish a release without notes.
+if ! gh release view "$tag" > /dev/null; then
+  echo "release: $tag has no draft with its notes; delete the tag on GitHub and run the job again" >&2
+  exit 1
+fi
+
 # A late rerun may finish an older release than the latest.
 newest="$(git tag --list 'v*' --sort=-version:refname | sed -n 1p)"
 MAKE_LATEST="$([[ "$tag" == "$newest" ]] && echo true || echo false)" goreleaser release --clean
