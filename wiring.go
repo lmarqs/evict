@@ -3,13 +3,8 @@ package main
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
-	"os"
 	"os/exec"
-	"os/user"
-	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -22,49 +17,6 @@ import (
 // diskCaches is eviction.Caches on this machine's file system.
 type diskCaches struct {
 	allocated bool // count allocated disk space
-}
-
-func (diskCaches) Resolve(dir string) (string, bool, error) {
-	real, err := filepath.EvalSymlinks(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", false, nil
-	}
-	return real, err == nil, err
-}
-
-func (diskCaches) Check(dir string) (bool, error) {
-	info, err := os.Stat(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err == nil && !info.IsDir() {
-		err = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
-	}
-	return err == nil, err
-}
-
-func (diskCaches) CheckLink(dir string) error {
-	dir = filepath.Clean(dir) // with a slash at the end, Lstat would follow the link
-	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("broken link: %s", dir)
-	}
-	return nil
-}
-
-func (diskCaches) Same(a, b string) (bool, error) {
-	infoA, errA := os.Stat(a)
-	infoB, errB := os.Stat(b)
-	for _, err := range []error{errA, errB} {
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return false, err
-		}
-	}
-	return errA == nil && errB == nil && os.SameFile(infoA, infoB), nil
 }
 
 func (c diskCaches) Size(dir string) (int64, bool, error) {
@@ -118,36 +70,6 @@ func (sizeIndex) Forget(dir string) {
 	_ = index.DeleteTarget(index.DefaultIndexPath(), dir)
 }
 
-// protectedDirs returns the home directories: $HOME, the account's own, which a service may run without, and where each
-// of them leads through links. It leaves out one that is unknown, but not a relative $HOME, which the runner refuses.
-func protectedDirs() []string {
-	var homes []string
-	if home := os.Getenv("HOME"); home != "" {
-		homes = append(homes, home)
-	}
-	if account, err := user.Current(); err == nil && filepath.IsAbs(account.HomeDir) {
-		homes = append(homes, account.HomeDir)
-	}
-	var dirs []string
-	add := func(dir string) {
-		if !slices.Contains(dirs, dir) {
-			dirs = append(dirs, dir)
-		}
-	}
-	for _, home := range homes {
-		add(home)
-		if resolved, err := filepath.EvalSymlinks(home); err == nil {
-			add(resolved)
-		}
-	}
-	return dirs
-}
-
-// pathCheck returns the check of a target's path that `evict run` makes.
-func pathCheck() func(t paths.Target) error {
-	return eviction.Runner{Caches: diskCaches{}, Protected: protectedDirs()}.Check
-}
-
 // screenPrune is pruneOne as the interactive screen calls it.
 func screenPrune(allocated bool) func(t paths.Target, dryRun bool) (eviction.Result, bool) {
 	return func(t paths.Target, dryRun bool) (eviction.Result, bool) { return pruneOne(t, dryRun, allocated) }
@@ -159,12 +81,11 @@ func pruneOne(t paths.Target, dryRun, allocated bool) (eviction.Result, bool) {
 	var printed bytes.Buffer
 	ignore := func(eviction.Result) {}
 	results := eviction.Runner{
-		Caches:    diskCaches{allocated: allocated},
-		Commands:  processes{stdout: &printed, stderr: &printed},
-		Index:     sizeIndex{allocated: allocated},
-		Protected: protectedDirs(),
-		Started:   ignore,
-		Finished:  ignore,
+		Caches:   diskCaches{allocated: allocated},
+		Commands: processes{stdout: &printed, stderr: &printed},
+		Index:    sizeIndex{allocated: allocated},
+		Started:  ignore,
+		Finished: ignore,
 	}.Run([]paths.Target{t}, eviction.Options{DryRun: dryRun})
 	if len(results) == 0 {
 		return eviction.Result{}, false

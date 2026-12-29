@@ -70,7 +70,7 @@ func TestParseRefusesRiskyTargets(t *testing.T) {
 		{`path = "~"`, "/home/u", 0},
 		{`path = "~/x"`, "/home/u/x", 0},
 		{`path = "~//x"`, "/home/u//x", 0},
-		{`path = "~/link/../docs"`, "/home/u/link/../docs", 0}, // for the runner to refuse
+		{`path = "~/link/../docs"`, "/home/u/link/../docs", 0},
 		{`max_size = "0"`, "/t", 0},
 		{`max_size = "60B"`, "/t", 60},
 	} {

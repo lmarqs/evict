@@ -83,17 +83,14 @@ func TestDoctorFixStartsACommandOnce(t *testing.T) {
 	files := fixTarget{name: "files", dir: "files", maxSize: "2000B"}
 	native := fixTarget{name: "native", dir: "tidy", maxSize: "1B", command: "count"}
 	shared := fixTarget{name: "shared", dir: "fail", maxSize: "1B", command: "count"}
-	refused := fixTarget{name: "refused", dir: "home", maxSize: "1B", command: "count"}
 	for name, tc := range map[string]struct {
 		targets []fixTarget
 		fixes   int
 		failed  int
 	}{
-		"after a file cache":    {[]fixTarget{files, native}, 2, 0},
-		"before a file cache":   {[]fixTarget{native, files}, 2, 0},
-		"shared":                {[]fixTarget{native, shared}, 1, 0},
-		"shared, refused first": {[]fixTarget{refused, native, shared}, 2, 1},
-		"shared, refused last":  {[]fixTarget{native, shared, refused}, 2, 1},
+		"after a file cache":  {[]fixTarget{files, native}, 2, 0},
+		"before a file cache": {[]fixTarget{native, files}, 2, 0},
+		"shared":              {[]fixTarget{native, shared}, 1, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newRunFixture(t)
@@ -124,25 +121,6 @@ func TestDoctorFixReportsAFailedCommand(t *testing.T) {
 		code, out := combinedOutput(t, func() int { return cmdDoctor([]string{"--fix", "--config", config}) })
 		if code != 1 || !strings.Contains(out, "[FAIL] cache:native   "+command+": ") || !strings.Contains(out, "1 of 1 fix(es) failed.") {
 			t.Errorf("%s: exit %d, want 1 and the failure: %s", command, code, out)
-		}
-	}
-}
-
-// A refused file cache is a failed fix only when doctor warns about it.
-func TestDoctorFixRefusesAFileCache(t *testing.T) {
-	for maxSize, failed := range map[string]int{"1B": 1, "1GiB": 0} {
-		f := newRunFixture(t)
-		config := fixConfig(t, f, "", fixTarget{name: "all", dir: "", maxSize: maxSize})
-		before := f.files(t)
-		code, report := doctorFix(t, config)
-		if code != failed || report.Failed != failed || len(report.Fixes) != failed {
-			t.Errorf("%s: exit %d, %+v, want %d failures", maxSize, code, report, failed)
-		}
-		if failed == 1 && (!strings.HasPrefix(report.Fixes[0].Error, "refused: ") || report.Fixes[0].Command != "evict run --config "+config) {
-			t.Errorf("%s: got %+v, want a refusal", maxSize, report.Fixes[0])
-		}
-		if after := f.files(t); after != before {
-			t.Errorf("%s: files went from %s to %s", maxSize, before, after)
 		}
 	}
 }

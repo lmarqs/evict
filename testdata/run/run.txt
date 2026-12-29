@@ -12,7 +12,6 @@ tidy --all
 note
 [RUN]  fail       fail
 [WARN] fail       exit status 3
-[WARN] relative   refused: "relative-dir" is not an absolute path
 [OK]   last       reclaimed 0 B (0 files, 1000 B -> 1000 B)
 
 Reclaimed 2.9 KiB across file-evicted caches.
@@ -39,4 +38,3 @@ DIR/mod-under exists=true bytes=1000
 DIR/no-binary exists=true bytes=1000
 DIR/no-dir exists=false bytes=0
 DIR/under exists=true bytes=1000
-relative-dir exists=false bytes=0

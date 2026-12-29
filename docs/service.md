@@ -81,8 +81,6 @@ These messages point to the setup:
 
 - `evict: parse /etc/evict/config.toml: …`: the settings have a mistake, such as a `max_size` without a unit, and no
   cache was trimmed.
-- `refused: …`: evict does not delete in that directory, for example because its path contains `..`, or because evict
-  cannot look at it or at the user's home. The [README](../README.md#refused-directories) lists the reasons.
 - `read-only file system`: the settings name a directory that the service cannot write in. The next section allows one.
 - `evict not started: … is not mounted read-only`: the check before each run did not find the user's home mounted
   read-only, so evict could have run unconfined; nothing was trimmed. In some containers systemd cannot mount it so: run

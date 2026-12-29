@@ -3,8 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -77,33 +75,5 @@ func TestDescribe(t *testing.T) {
 		if got := describe(tc.target, tc.result, tc.ran, tc.dryRun); got != tc.want {
 			t.Errorf("got  %q\nwant %q", got, tc.want)
 		}
-	}
-}
-
-func TestSnapshotShowsABrokenLinkOfANativeTarget(t *testing.T) {
-	dir := t.TempDir()
-	link, missing := filepath.Join(dir, "link"), filepath.Join(dir, "missing")
-	if err := os.Symlink(missing, link); err != nil {
-		t.Fatal(err)
-	}
-	command := []string{"uv", "cache", "prune"}
-	targets := []paths.Target{
-		{Name: "broken", Dir: link, PruneCmd: command, IsDirOnly: true},
-		{Name: "missing", Dir: missing, PruneCmd: command, IsDirOnly: true},
-		{Name: "files", Dir: link},
-	}
-	check := func(target paths.Target) error {
-		if target.Dir == link {
-			return errors.New("broken link: " + link)
-		}
-		return nil
-	}
-
-	got := collectSnapshot(targets, nil, false, check, "")
-	if len(got.rows) != 1 || got.rows[0].target.Name != "broken" || got.rows[0].scanErr != "broken link: "+link {
-		t.Errorf("got the rows %+v, want only the error of the broken link", got.rows)
-	}
-	if len(got.findings) != 1 || got.findings[0].Name != "cache:broken" || got.warnings != 1 {
-		t.Errorf("got the findings %+v and %d warnings, want one for the broken link", got.findings, got.warnings)
 	}
 }

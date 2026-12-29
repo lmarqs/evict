@@ -262,10 +262,9 @@ func cmdRun(args []string) int {
 	}
 
 	results := eviction.Runner{
-		Caches:    diskCaches{allocated: resolved.Allocated},
-		Commands:  processes{stdout: commandOutput(*asJSON), stderr: os.Stderr},
-		Index:     sizeIndex{allocated: resolved.Allocated},
-		Protected: protectedDirs(),
+		Caches:   diskCaches{allocated: resolved.Allocated},
+		Commands: processes{stdout: commandOutput(*asJSON), stderr: os.Stderr},
+		Index:    sizeIndex{allocated: resolved.Allocated},
 		Started: func(r eviction.Result) {
 			if !*asJSON {
 				printStarted(r, *dryRun)
@@ -471,11 +470,10 @@ func runDoctorFixes(resolved config.Resolved, cfgPath string, asJSON bool) int {
 	c := newColorizer(os.Stdout)
 	report := doctorFixReportJSON{Fixes: []doctorFixResultJSON{}}
 	eviction.Runner{
-		Caches:    diskCaches{allocated: resolved.Allocated},
-		Commands:  processes{stdout: commandOutput(asJSON), stderr: os.Stderr},
-		Index:     sizeIndex{allocated: resolved.Allocated},
-		Protected: protectedDirs(),
-		Started:   func(eviction.Result) {},
+		Caches:   diskCaches{allocated: resolved.Allocated},
+		Commands: processes{stdout: commandOutput(asJSON), stderr: os.Stderr},
+		Index:    sizeIndex{allocated: resolved.Allocated},
+		Started:  func(eviction.Result) {},
 		Finished: func(r eviction.Result) {
 			fix := newDoctorFixResultJSON(r, cfgPath)
 			report.Fixes = append(report.Fixes, fix)
@@ -552,7 +550,7 @@ func cmdTUI(args []string) int {
 		fmt.Fprintf(os.Stderr, "evict: %v\n", err)
 		return 1
 	}
-	if err := tui.Run(context.Background(), resolved.Targets, checks, resolved.Allocated, pathCheck(), screenPrune(resolved.Allocated)); err != nil {
+	if err := tui.Run(context.Background(), resolved.Targets, checks, resolved.Allocated, screenPrune(resolved.Allocated)); err != nil {
 		fmt.Fprintf(os.Stderr, "evict tui: %v\n", err)
 		return 1
 	}

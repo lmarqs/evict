@@ -97,7 +97,7 @@ func scanTotalsManyPortable(dirs []string) ([]ScanResult, []error) {
 			continue
 		}
 		if !info.IsDir() {
-			rootErrs[i] = fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
+			rootErrs[i] = fmt.Errorf("not a directory: %s", dir)
 			continue
 		}
 		root, err := walkRoot(dir)
@@ -284,7 +284,7 @@ func scanPortable(dir string) (ScanResult, error) {
 		return ScanResult{}, fmt.Errorf("stat %s: %w", dir, err)
 	}
 	if !info.IsDir() {
-		return ScanResult{}, fmt.Errorf("%w: %s", eviction.ErrNotDirectory, dir)
+		return ScanResult{}, fmt.Errorf("not a directory: %s", dir)
 	}
 
 	root, err := walkRoot(dir)

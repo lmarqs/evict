@@ -75,7 +75,7 @@ evict status --json
 
 ### Prune stale files
 
-Always preview first with `--dry-run`:
+`--dry-run` shows what a run would do and changes nothing:
 
 ```sh
 evict run --dry-run
@@ -102,7 +102,7 @@ evict doctor --fix
 evict doctor --json
 ```
 
-`evict doctor --fix` trims only the caches over their `max_size` and reports pass/fail for each: with the cache's `prune_cmd` (such as `uv cache prune` or `pnpm store prune`), or file by file as `evict run` does. It starts a command that several caches share only once. A command that is not installed is a failed fix. A cache that stays over its limit because its files are [in use](#files-in-use) is not. `--fix` does not run the `[[check]]` entries. A cache with a `prune_cmd` whose path `evict run` reports an [error](#refused-directories) for counts as a failed fix, and its command does not start.
+`evict doctor --fix` trims only the caches over their `max_size` and reports pass/fail for each: with the cache's `prune_cmd` (such as `uv cache prune` or `pnpm store prune`), or file by file as `evict run` does. It starts a command that several caches share only once. A command that is not installed is a failed fix. A cache that stays over its limit because its files are [in use](#files-in-use) is not. A cache that `evict` [cannot measure](#which-directory-a-path-names) is a failed fix, too. `--fix` does not run the `[[check]]` entries.
 
 `evict doctor` exits with code `1` when one or more warnings are found, making it easy to wire into scripts or periodic checks.
 
@@ -201,7 +201,7 @@ Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`); writ
 
 ### The directory a `prune_cmd` cleans
 
-A `prune_cmd` cleans the directory that its tool chooses, whatever `path` says: `path` only decides what `evict` measures and checks. Name the same directory to the tool, as an argument or, for a tool that has none, as a variable set with `env`:
+A `prune_cmd` cleans the directory that its tool chooses, whatever `path` says: `path` only decides what `evict` measures. Name the same directory to the tool, as an argument or, for a tool that has none, as a variable set with `env`:
 
 ```toml
 [[target]]
@@ -219,7 +219,7 @@ The words of `prune_cmd` are used as written: `~` and `$HOME` mean nothing there
 
 `evict run`, `x` in the TUI and `evict doctor --fix` run a `prune_cmd` only when its cache is over `max_size`. `max_age` and `--max-age` do not start it.
 
-It does not run when `path` does not exist or is [refused](#refused-directories), or when `evict` cannot measure the cache. `evict run` and the TUI also skip a command whose first word is not installed. That word is `env` in the example above, so a missing `go` is a failed command there.
+It does not run when `path` does not exist, or when `evict` [cannot measure](#which-directory-a-path-names) the cache. `evict run` and the TUI also skip a command whose first word is not installed. That word is `env` in the example above, so a missing `go` is a failed command there.
 
 ### What a size counts
 
@@ -234,23 +234,11 @@ The top-level key `size`, which goes above the first `[[target]]`, says what `ma
 
 The last use of a file is its last read or write, whichever is later. Linux with `relatime`, the usual mount option, records a read only about once a day, so a file that is read but never written may look older than it is.
 
-### Refused directories
+### Which directory a `path` names
 
-`evict run` and `evict tui` refuse a target, delete nothing for it and report an error that starts with `refused:` when its path is:
+`evict` trims the directory that `path` leads to, whichever that is, and deletes only files below it. It follows the links in `path` itself, but not the links inside the directory. A relative `path` starts at the directory in which `evict` runs.
 
-- not absolute, or contains `..`;
-- `/`;
-- a home directory or a parent of one. The home directories are `$HOME` and the home of the account that runs `evict`. A symbolic link to such a directory is refused too.
-
-They refuse every target when they cannot tell where home is: `$HOME` is not an absolute path, or it is unset or empty and the account has no home. They also refuse a target when they cannot look at its path or at a home directory, for example for lack of permission. A path that does not exist is skipped, not refused.
-
-The links in a path are followed once, before this check. `evict` then stays in the directory that it checked, even when a link is changed during the run.
-
-A path that leads to a file is an error too. For a target with a `prune_cmd`, so is a symbolic link whose target is missing. The command does not start in either case.
-
-A refused target makes `evict run` exit with code `1`, also with `--dry-run`; the other targets still run. `evict doctor --fix` checks every target with a `prune_cmd` in the same way.
-
-Any other directory is accepted, `~/Documents` included, so check each `path` with `evict run --dry-run` first. The check looks at `path`, which need not be [the directory that a `prune_cmd` cleans](#the-directory-a-prune_cmd-cleans). It belongs to these commands: a Go program that calls `cache.Prune` does not get it.
+A `path` that does not exist is skipped. When `evict` cannot measure a `path`, for example because it leads to a file, it reports an error: `evict run` still handles the other targets and exits with code `1`, also with `--dry-run`.
 
 ## Scheduling periodic runs
 

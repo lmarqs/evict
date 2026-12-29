@@ -2,7 +2,6 @@
 package tui
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -34,7 +33,6 @@ type model struct {
 	targets    []paths.Target
 	checks     []doctor.CheckSpec
 	allocated  bool // count allocated disk space
-	check      checkFunc
 	prune      pruneFunc
 	rows       []cacheRow
 	totalBytes int64
@@ -49,16 +47,12 @@ type model struct {
 // to do.
 type pruneFunc = func(t paths.Target, dryRun bool) (eviction.Result, bool)
 
-// checkFunc returns the error for which prune would not start the command of a native target.
-type checkFunc = func(t paths.Target) error
-
 // Run launches the interactive Limoni TUI until the user quits or ctx is canceled. It deletes only through prune.
-func Run(ctx context.Context, targets []paths.Target, checks []doctor.CheckSpec, allocated bool, check checkFunc, prune pruneFunc) error {
+func Run(ctx context.Context, targets []paths.Target, checks []doctor.CheckSpec, allocated bool, prune pruneFunc) error {
 	m := &model{
 		targets:    targets,
 		checks:     checks,
 		allocated:  allocated,
-		check:      check,
 		prune:      prune,
 		statusLine: "Scanning caches and system policies...",
 		busy:       true,
@@ -67,10 +61,10 @@ func Run(ctx context.Context, targets []paths.Target, checks []doctor.CheckSpec,
 }
 
 func (m *model) Init() []limoni.Cmd {
-	targets, checks, allocated, check := m.targets, m.checks, m.allocated, m.check
+	targets, checks, allocated := m.targets, m.checks, m.allocated
 	return []limoni.Cmd{
 		func(_ context.Context) limoni.Msg {
-			return collectSnapshot(targets, checks, allocated, check, "Ready. Press [d] dry-run, [x] prune selected, [r] refresh, [q] quit.")
+			return collectSnapshot(targets, checks, allocated, "Ready. Press [d] dry-run, [x] prune selected, [r] refresh, [q] quit.")
 		},
 	}
 }
@@ -113,12 +107,12 @@ func (m *model) Update(msg limoni.Msg) limoni.UpdateResult {
 				}
 				m.busy = true
 				m.statusLine = "Refreshing..."
-				targets, checks, allocated, check := m.targets, m.checks, m.allocated, m.check
+				targets, checks, allocated := m.targets, m.checks, m.allocated
 				return limoni.UpdateResult{
 					Redraw: true,
 					Commands: []limoni.Cmd{
 						func(_ context.Context) limoni.Msg {
-							return collectSnapshot(targets, checks, allocated, check, "Refreshed.")
+							return collectSnapshot(targets, checks, allocated, "Refreshed.")
 						},
 					},
 				}
@@ -156,13 +150,13 @@ func (m *model) triggerPrune(dryRun bool) limoni.UpdateResult {
 	} else {
 		m.statusLine = fmt.Sprintf("Pruning %s...", t.Name)
 	}
-	targets, checks, allocated, check := m.targets, m.checks, m.allocated, m.check
+	targets, checks, allocated := m.targets, m.checks, m.allocated
 	return limoni.UpdateResult{
 		Redraw: true,
 		Commands: []limoni.Cmd{
 			func(_ context.Context) limoni.Msg {
 				result, ran := m.prune(t, dryRun)
-				return collectSnapshot(targets, checks, allocated, check, describe(t, result, ran, dryRun))
+				return collectSnapshot(targets, checks, allocated, describe(t, result, ran, dryRun))
 			},
 		},
 	}
@@ -190,7 +184,7 @@ func describe(t paths.Target, r eviction.Result, ran, dryRun bool) string {
 	}
 }
 
-func collectSnapshot(targets []paths.Target, checks []doctor.CheckSpec, allocated bool, check checkFunc, statusLine string) refreshMsg {
+func collectSnapshot(targets []paths.Target, checks []doctor.CheckSpec, allocated bool, statusLine string) refreshMsg {
 	var rows []cacheRow
 	var total int64
 	findings := doctor.RunChecks(checks)
@@ -204,9 +198,6 @@ func collectSnapshot(targets []paths.Target, checks []doctor.CheckSpec, allocate
 		scan, err := scans[i], errs[i]
 		if allocated {
 			scan = scan.Allocated()
-		}
-		if t.IsNative() {
-			err = cmp.Or(check(t), err)
 		}
 		if f, ok := doctor.CheckTarget(t, scan, err); ok {
 			findings = append(findings, f)
