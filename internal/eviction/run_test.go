@@ -16,6 +16,7 @@ type fakes struct {
 	links     map[string]string // where the links lead
 	broken    string            // the directory that cannot be read
 	vanishes  string            // the directory that is gone once it was resolved
+	dangling  string            // the link whose target is missing
 	installed []string
 	fails     string // the native command that fails
 	checked   []string
@@ -45,6 +46,13 @@ func (f *fakes) Resolve(dir string) (string, bool, error) {
 	}
 	_, exists := f.sizes[dir]
 	return dir, exists || dir == f.vanishes, nil
+}
+
+func (f *fakes) CheckLink(dir string) error {
+	if dir == f.dangling {
+		return errBroken
+	}
+	return nil
 }
 
 func (f *fakes) Same(a, b string) (bool, error) {
@@ -280,5 +288,26 @@ func TestRunGoesOnAfterAFailure(t *testing.T) {
 		Run([]Target{{Name: "bad", Dir: "/bad"}, {Name: "ok", Dir: "/ok"}}, Options{})
 	if len(results) != 2 || results[0].Err == nil || results[1].Err != nil {
 		t.Errorf("got %+v, want a failure and then a success", results)
+	}
+}
+
+func TestRunReportsABrokenLinkOfANativeTarget(t *testing.T) {
+	native := Target{Dir: "/c", PruneCmd: []string{"uv", "cache", "prune"}, IsDirOnly: true}
+	for name, tc := range map[string]struct {
+		target Target
+		err    error
+	}{"native": {native, errBroken}, "files": {Target{Dir: "/c", MaxBytes: 10}, nil}} {
+		f := &fakes{dangling: "/c", installed: []string{"uv"}}
+		runner := Runner{
+			Caches: f, Commands: f, Index: f, Protected: []string{"/home/u"},
+			Started: func(Result) { f.logf("started") }, Finished: func(Result) {},
+		}
+		results := runner.Run([]Target{tc.target}, Options{})
+		if len(f.log) != 0 || (tc.err == nil) != (len(results) == 0) || (len(results) == 1 && !errors.Is(results[0].Err, tc.err)) {
+			t.Errorf("%s: got %+v and did %q, want the error %v", name, results, f.log, tc.err)
+		}
+		if err := runner.Check(tc.target); !errors.Is(err, tc.err) {
+			t.Errorf("%s: Check gives %v, want %v", name, err, tc.err)
+		}
 	}
 }

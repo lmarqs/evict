@@ -468,33 +468,32 @@ func cmdDoctor(args []string) int {
 	return 0
 }
 
-// runDoctorFixes starts the fix of each warning, except for a target that check returns an error for: that error is the
-// result of the fix.
+// runDoctorFixes starts the fix of each warning. A native target that check returns an error for gets that error as a
+// failed fix instead, also without a warning. The other targets' fix is `evict run`, which checks them itself.
 func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, check func(paths.Target) error, cfgPath string, asJSON bool) int {
 	c := newColorizer(os.Stdout)
 	report := doctorFixReportJSON{Fixes: []doctorFixResultJSON{}}
 	seenCmds := make(map[string]bool)
-	targetsByFinding := make(map[string]paths.Target, len(targets))
+	targetDirs := make(map[string]string, len(targets))
+	refused := make(map[string]bool)
 	for _, t := range targets {
-		targetsByFinding["cache:"+t.Name] = t
+		name := "cache:" + t.Name
+		targetDirs[name] = t.Dir
+		if !t.IsNative() {
+			continue
+		}
+		if err := check(t); err != nil {
+			refused[name] = true
+			report.Failed++
+			report.Fixes = append(report.Fixes, doctorFixResultJSON{Name: name, Error: err.Error()})
+			if !asJSON {
+				fmt.Printf("%s %-14s %v\n", c.red("[FAIL]"), name, err)
+			}
+		}
 	}
 
 	for _, f := range findings {
-		if f.Status != doctor.StatusWarn {
-			continue
-		}
-		target, isTarget := targetsByFinding[f.Name]
-		if isTarget {
-			if err := check(target); err != nil {
-				report.Failed++
-				report.Fixes = append(report.Fixes, doctorFixResultJSON{Name: f.Name, Error: err.Error()})
-				if !asJSON {
-					fmt.Printf("%s %-14s %v\n", c.red("[FAIL]"), f.Name, err)
-				}
-				continue
-			}
-		}
-		if len(f.FixCmd) == 0 {
+		if f.Status != doctor.StatusWarn || len(f.FixCmd) == 0 || refused[f.Name] {
 			continue
 		}
 		args := f.FixCmd[1:]
@@ -543,8 +542,10 @@ func runDoctorFixes(findings []doctor.Finding, targets []paths.Target, check fun
 		} else if !asJSON {
 			fmt.Printf("%s %-14s %s\n", c.green("[OK  ]"), f.Name, cmdLine)
 		}
-		if !isSelf && isTarget {
-			_ = index.DeleteTarget(index.DefaultIndexPath(), target.Dir)
+		if !isSelf {
+			if dir, ok := targetDirs[f.Name]; ok {
+				_ = index.DeleteTarget(index.DefaultIndexPath(), dir)
+			}
 		}
 		report.Fixes = append(report.Fixes, res)
 	}

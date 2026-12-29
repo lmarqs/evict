@@ -43,6 +43,19 @@ func (diskCaches) Check(dir string) (bool, error) {
 	return err == nil, err
 }
 
+func (diskCaches) CheckLink(dir string) error {
+	dir = filepath.Clean(dir) // with a slash at the end, Lstat would follow the link
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("broken link: %s", dir)
+	}
+	return nil
+}
+
 func (diskCaches) Same(a, b string) (bool, error) {
 	infoA, errA := os.Stat(a)
 	infoB, errB := os.Stat(b)
