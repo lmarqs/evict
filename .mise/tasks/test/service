@@ -50,11 +50,28 @@ if sudo systemctl start "$unit"; then
 fi
 status="$(systemctl show -p ExecMainStatus --value "$unit")"
 [[ "$status" == 1 ]] || fail "evict exited with $status, expected 1"
+invocation="$(systemctl show -p InvocationID --value "$unit")"
+sudo journalctl --sync
+journal="$(sudo journalctl --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$invocation")"
+grep -q 'evict-outside.*read-only file system' <<<"$journal" ||
+  fail "the journal of the first run does not say that evict-outside is on a read-only file system"
 [[ ! -e "$inside/file" ]] || fail "the file inside ~/.cache is still there"
 [[ -e "$outside/file" ]] || fail "the file outside the caches is gone"
 
 configure "$inside"
+echo cached >"$inside/new-file"
 sudo systemctl start "$unit" || fail "the service failed with only the target inside ~/.cache"
+[[ ! -e "$inside/new-file" ]] || fail "the second run left the new file inside ~/.cache"
+
+# A writable home stands in for a machine where systemd cannot apply the sandbox.
+echo cached >"$inside/unconfined-file"
+sudo install -d -m 0755 /etc/systemd/system/evict@.service.d
+printf '[Service]\nProtectHome=no\n' | sudo tee /etc/systemd/system/evict@.service.d/unconfined.conf >/dev/null
+sudo systemctl daemon-reload
+if sudo systemctl start "$unit"; then
+  fail "the service succeeded with a writable home"
+fi
+[[ -e "$inside/unconfined-file" ]] || fail "evict ran with a writable home"
 
 if ((failures > 0)); then
   sudo journalctl --no-pager -u "$unit" >&2

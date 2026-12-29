@@ -35,6 +35,7 @@ archives:
       - LICENSE
       - README.md
       - config.example
+      - docs/service.md
       - systemd/*
 
 checksum:

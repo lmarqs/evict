@@ -5,10 +5,13 @@ audience: Administrators of a Linux machine. Know systemd units and drop-ins; ha
 
 # Trimming caches every hour with systemd
 
-`evict@USER.timer` starts `evict@USER.service` every hour, which runs `evict run` as that user with the settings in
-`/etc/evict/config.toml`. The service can write only in the user's `~/.cache` and `~/.npm/_cacache`, so a mistake in the
-settings cannot delete anything else. This page covers installing the service, trying it and letting it trim another
-directory. The [README](../README.md#extending-with-toml) describes the settings themselves.
+`evict@USER.timer` starts `evict@USER.service` within 5 minutes after each hour, and once after downtime in which it
+missed a start; it does not start a second run while one is going. The service runs `evict run` as that user with the
+settings in `/etc/evict/config.toml`. On disk it can write only in the user's `~/.cache` and `~/.npm/_cacache`, and in a
+private `/tmp` and `/var/tmp`, so a mistake in the settings cannot delete anything else.
+
+This page covers installing the service, trying it and letting it trim another directory. The
+[README](../README.md#extending-with-toml) describes the settings themselves.
 
 ## Install the files as root
 
@@ -54,7 +57,13 @@ sudo journalctl -u evict@alice
 ```
 
 The service fails when any cache could not be trimmed; the journal names that cache, and the others are still trimmed.
-`Read-only file system` there means that the settings name a directory the service cannot write in.
+Two messages in the journal point to the setup:
+
+- `read-only file system`: the settings name a directory that the service cannot write in. The next section allows one.
+- `evict not started: … is writable`: systemd did not make the user's home read-only, so evict would have run
+  unconfined; nothing was trimmed. In some containers systemd cannot do it: run the service on the host or in a virtual
+  machine. Elsewhere, look with `systemctl cat evict@alice` for a drop-in that changes `ProtectHome=` or
+  `ProtectSystem=`, or that lists the whole home in `ReadWritePaths=`.
 
 When the result is right, enable the timer:
 
@@ -81,10 +90,12 @@ that do not.
 ## Let it trim a home outside `/home`
 
 The unit names the caches under `/home/USER`. For a user whose home is elsewhere, name them in a drop-in with
-`sudo systemctl edit evict@alice`:
+`sudo systemctl edit evict@alice`. The empty `ReadWritePaths=` clears the unit's own list, which the drop-in would
+otherwise add to:
 
 ```ini
 [Service]
+ReadWritePaths=
 ReadWritePaths=-/srv/home/alice/.cache
 ReadWritePaths=-/srv/home/alice/.npm/_cacache
 ```
