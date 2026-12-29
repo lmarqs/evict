@@ -285,7 +285,8 @@ func newTarget(tc TargetConfig) (paths.Target, error) {
 // droppedVariable matches what os.Expand removes without a call to its mapping: "${}", and "${" without an end.
 var droppedVariable = regexp.MustCompile(`\$\{(\}|[^}]*$)`)
 
-// expandPath refuses a malformed, unset or empty variable, which would turn "$CACHE/x" into "/x". "$$" stands for "$".
+// expandPath replaces the variables and a leading "~". A malformed, unset or empty variable is an error, because
+// "$CACHE/x" would become "/x". "$$" stands for "$".
 func expandPath(p string) (string, error) {
 	if droppedVariable.MatchString(strings.ReplaceAll(p, "$$", "")) {
 		return "", fmt.Errorf("malformed variable in %q", p)
@@ -304,17 +305,15 @@ func expandPath(p string) (string, error) {
 	if unset != "" {
 		return "", fmt.Errorf("$%s is not set", unset)
 	}
-	if p == "~" {
-		if home, err := os.UserHomeDir(); err == nil {
-			return home, nil
-		}
+	rest, ok := strings.CutPrefix(p, "~")
+	if !ok || rest != "" && rest[0] != '/' {
+		return p, nil
 	}
-	if rest, ok := strings.CutPrefix(p, "~/"); ok {
-		if home, err := os.UserHomeDir(); err == nil {
-			return home + "/" + rest, nil // not filepath.Join, which would drop a ".." together with a link before it
-		}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", errors.New("~ is unknown, because $HOME is not set")
 	}
-	return p, nil
+	return home + rest, nil // not filepath.Join, which would drop a ".." together with a link before it
 }
 
 var byteSuffixes = []struct {

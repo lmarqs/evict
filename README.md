@@ -195,7 +195,7 @@ suggestion = 'export MY_TOOL_CACHE_SIZE="2G"'
 Supported durations: Go durations (`720h`, `12h`) and days (`14d`, `30d`).  
 Supported sizes: `B`, `K`/`KB`/`KiB`, `M`/`MB`/`MiB`, `G`/`GB`/`GiB`, `T`/`TB`/`TiB`. A number without a unit counts bytes; a `max_size` of `"0"` means no limit.  
 Supported `[[check]]` types: `journald`, `docker`, `env`, and `command`.  
-Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`); write `$$` for a dollar sign. A variable that is unset, empty or malformed (`${}`, or `${` without its `}`) is an error.
+Paths support `~` and environment variables (`$HOME`, `${XDG_CACHE_HOME}`); write `$$` for a dollar sign. A variable that is unset, empty or malformed (`${}`, or `${` without its `}`) is an error, and so is `~` without `$HOME`.
 
 ### The directory a `prune_cmd` cleans
 
