@@ -404,6 +404,13 @@ func TestRunExitCode(t *testing.T) {
 	}
 }
 
+func TestRunRejectsNegativeMaxAge(t *testing.T) {
+	code := cmdRun([]string{"--max-age", "-1h"})
+	if code != 2 {
+		t.Fatalf("expected exit 2 for negative --max-age, got %d", code)
+	}
+}
+
 func indexed(t *testing.T) string {
 	t.Helper()
 	store, err := index.Load(index.DefaultIndexPath())
