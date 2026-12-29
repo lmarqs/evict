@@ -147,17 +147,6 @@ No entry changes another. The configuration fails to load, and the command does 
 
 An entry whose `os` is another system, and a target with `disabled = true`, count as absent. A check with `enabled = false` does not run, but its name stays taken.
 
-### Upgrading an existing file
-
-`evict` adds no built-in cache or check to a file, and refuses the `mode` key. A file that said `mode = "replace"` needs only steps 1 and 2. One that said `mode = "merge"`, or had no `mode`, needs all of them; without a `mode` it can load without an error and trim only the few caches that it lists.
-
-1. Delete the `mode` line from your file.
-2. Correct the entries that older versions accepted. Give each `[[target]]` with a `prune_cmd` a `max_size` above zero, because the command [runs only over that size](#when-a-prune_cmd-runs). Keep one entry where a `name` is listed twice, or where the `path` of one target is inside another's.
-3. Write a complete file elsewhere: `evict init --config /tmp/evict.toml`.
-4. Copy the caches and checks that you want from `/tmp/evict.toml`. An entry of yours that only changed a built-in one becomes a single entry with both the `path` or `type` and your values.
-5. Check the result with `evict run --dry-run`.
-
-If you never edited the file, `evict init --force` replaces it.
 
 ### `[[target]]` vs `[[check]]`
 
